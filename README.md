@@ -117,23 +117,42 @@ NT10 (Windows 10/11)
 
 ## Ntoskrnl service tables
 
+- Windows 10 RS3 build 16299
+- Windows 10 RS4 build 17134
+- Windows 10 20H1 build 19041
 - Windows 11 23H2 build 22631
 - Windows 11 24H2 build 26100
+- Windows 11 26H1 build 28000
 
-**Located in** `data\Composition\ARM64\ntos`
+**Located in** 
++ `data\Composition\ARM64\NT10\ntos` (Windows 10)
++ `data\Composition\ARM64\W11\ntos` (Windows 11)
 
-NT10 (Windows 10/11)  
-**View online:** https://hfiref0x.github.io/sctables/ARM64/syscalls.html
+NT10 (Windows 10)  
+**View online:** https://hfiref0x.github.io/sctables/ARM64/NT10_syscalls.html
+
+NT10 (Windows 11)  
+**View online:** https://hfiref0x.github.io/sctables/ARM64/W11_syscalls.html
 
 ## Win32k service tables
 
-- Windows 11 23H2 build 22631
+- Windows 10 RS3 build 16299
+- Windows 10 RS4 build 17134
+- Windows 10 20H1 build 19041
+- Windows 11 21H2 build 22000
+- Windows 11 22H2 build 22631
 - Windows 11 24H2 build 26100
+- Windows 11 26H1 build 28000
 
-**Located in** `data\Composition\ARM64\win32k`
+**Located in** 
++ `data\Composition\ARM64\NT10\ntos` (Windows 10)
++ `data\Composition\ARM64\W11\ntos` (Windows 11)
 
-NT10 (Windows 10/11)  
-**View online:** https://hfiref0x.github.io/sctables/ARM64/w32ksyscalls.html
+NT10 (Windows 10)  
+**View online:** https://hfiref0x.github.io/sctables/ARM64/NT10_w32ksyscalls.html
+
+NT10 (Windows 11)  
+**View online:** https://hfiref0x.github.io/sctables/ARM64/W11_w32ksyscalls.html
 
 # Usage
 
