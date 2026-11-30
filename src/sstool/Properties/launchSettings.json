@@ -1,0 +1,8 @@
+{
+  "profiles": {
+    "sstool": {
+      "commandName": "Project",
+      "commandLineArgs": "build --scg scg64.exe --bin-dir binaries-arm64 --arch-filter arm64 --tables-dir ARM64\\W11 --sstc \"sstc.exe --html -v -d c:\\test\\ARM64\\W11\" --sstc-always"
+    }
+  }
+}

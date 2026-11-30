@@ -1,0 +1,10 @@
+<Solution>
+  <Configurations>
+    <Platform Name="Any CPU" />
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="scg/scg.vcxproj" Id="fa7f7578-af89-4131-880b-e3b9ae4b3d73" />
+  <Project Path="sstc/sstc.csproj" />
+  <Project Path="sstool\sstool.csproj" />
+</Solution>
