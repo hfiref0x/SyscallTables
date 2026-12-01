@@ -189,6 +189,7 @@ NtLoadEnclaveData	253
 NtLoadHotPatch	254
 NtLoadKey	255
 NtLoadKey2	256
+NtLoadKey3	456
 NtLoadKeyEx	257
 NtLockFile	258
 NtLockProductActivationKeys	259

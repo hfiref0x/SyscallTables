@@ -192,6 +192,7 @@ NtLoadDriver	256
 NtLoadEnclaveData	257
 NtLoadKey	258
 NtLoadKey2	259
+NtLoadKey3	464
 NtLoadKeyEx	260
 NtLockFile	261
 NtLockProductActivationKeys	262

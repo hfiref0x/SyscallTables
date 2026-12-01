@@ -1,0 +1,5 @@
+IumCrypto	134217730
+IumGetIdk	134217728
+IumPostMailbox	134217729
+IumSecureStorageGet	134217732
+IumSecureStoragePut	134217731

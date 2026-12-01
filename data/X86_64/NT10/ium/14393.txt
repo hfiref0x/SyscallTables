@@ -1,0 +1,15 @@
+IumCreateSecureDevice	134217728
+IumCreateSecureSection	134217729
+IumCrypto	134217730
+IumDmaMapMemory	134217731
+IumGetDmaEnabler	134217732
+IumGetIdk	134217733
+IumMapSecureIo	134217734
+IumOpenSecureSection	134217735
+IumPostMailbox	134217736
+IumProtectSecureIo	134217737
+IumQuerySecureDeviceInformation	134217740
+IumSecureStorageGet	134217738
+IumSecureStoragePut	134217739
+IumUnmapSecureIo	134217741
+IumUpdateSecureDeviceState	134217742

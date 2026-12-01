@@ -21,24 +21,14 @@
 - Windows 10 RS3 build 16299
 - Windows 10 RS4 build 17134
 - Windows 10 RS5 build 17763
-- Windows 10 19H1 build 18362
-- Windows 10 19H2 build 18363
-- Windows 10 20H1 build 19041 (19042, 19043, 19044, 19045 are identical to 19041)*
+- Windows 10 19H1 build 18362 (19H2 18363 is Enablement Package of base 18362)
+- Windows 10 2004 build 19041 (20H2 - 22H2: 19042, 19043, 19044, 19045 are Enablement Packages of base 19041)
 - Windows Server 2022 build 20348
-- Windows 11 21H2 build 22000*
-- Windows 11 22H2 build 22621*
-- Windows 11 23H2 build 22631*
-- Windows 11 24H2 build 26100*
-- Windows 11 25H2 build 26200
-- Windows 11 26H2 build 26300
-- Windows 11 27H2 build 27975
-- Windows 11 26H1 build 28020
-- Windows 11 26H1 build 28120
-- Windows 11 27H2 build 29599
-- Windows 11 27H2 build 29617
+- Windows 11 21H2 build 22000
+- Windows 11 22H2 build 22621 (23H2 22631 is Enablement Package of base 22621)
+- Windows 11 24H2 build 26100 (25H2 - 26H2: 26200, 26300 are Enablement Packages of base 26100)
+- Windows 11 26H1 build 28000
 - Windows 11 27H2 build 29695
-
-*July 2026 state, see [#3](https://github.com/hfiref0x/SyscallTables/issues/3), [#5](https://github.com/hfiref0x/SyscallTables/issues/5), [#6](https://github.com/hfiref0x/SyscallTables/issues/6) for more info
 
 **Located in** 
 + `data\Composition\X86_64\NT6\ntos` (NT6+)
@@ -67,24 +57,14 @@ NT10 (Windows 11)
 - Windows 10 RS3 build 16299
 - Windows 10 RS4 build 17134
 - Windows 10 RS5 build 17763
-- Windows 10 19H1 build 18362
-- Windows 10 19H2 build 18363
-- Windows 10 20H1 build 19041 (19042, 19043, 19044, 19045 are identical to 19041)*
+- Windows 10 19H1 build 18362 (19H2 18363 is Enablement Package of 18362)
+- Windows 10 2004 build 19041 (20H2 - 22H2: 19042, 19043, 19044, 19045 are Enablement Packages of base 19041)
 - Windows Server 2022 build 20348
-- Windows 11 21H2 build 22000*
-- Windows 11 22H2 build 22621*
-- Windows 11 23H2 build 22631*
-- Windows 11 24H2 build 26100*
-- Windows 11 25H2 build 26200
-- Windows 11 26H2 build 26300
-- Windows 11 27H2 build 27975
-- Windows 11 26H1 build 28020
-- Windows 11 26H1 build 28120
-- Windows 11 27H2 build 29599
-- Windows 11 27H2 build 29617
+- Windows 11 21H2 build 22000
+- Windows 11 22H2 build 22621 (23H2 22631 is Enablement Package of base 22621)
+- Windows 11 24H2 build 26100 (25H2 - 26H2: 26200, 26300 are Enablement Packages of base 26100)
+- Windows 11 26H1 build 28000
 - Windows 11 27H2 build 29695
-
-*July 2026 state, see [#3](https://github.com/hfiref0x/SyscallTables/issues/3), [#5](https://github.com/hfiref0x/SyscallTables/issues/5), [#6](https://github.com/hfiref0x/SyscallTables/issues/6) for more info
 
 **Located in** 
 + `data\Composition\X86_64\NT6\win32k` (NT6+)
@@ -102,9 +82,18 @@ NT10 (Windows 11)
 
 ## IUM service tables
 
+- Windows 10 TH1 build 10240
+- Windows 10 TH2 build 10586
+- Windows 10 RS1 build 14393
+- Windows 10 RS2 build 15063
+- Windows 10 RS3 build 16299
+- Windows 10 RS4 build 17134
+- Windows 10 RS5 build 17763
+- Windows 10 19H1 build 18362 (19H2 18363 is Enablement Package of 18362)
 - Windows 10 20H1 build 19041 (19042, 19043, 19044, 19045 are identical to 19041)
-- Windows 11 DEV build 25276
-- Windows 11 25H2 build 27823
+- Windows 11 22H2 build 22621
+- Windows 11 24H2 build 26100
+- Windows 11 26H1 build 28000
 
 **Located in** 
 + `data\Composition\X86_64\NT10\ium` (Windows 10)
@@ -119,7 +108,7 @@ NT10 (Windows 10/11)
 
 - Windows 10 RS3 build 16299
 - Windows 10 RS4 build 17134
-- Windows 10 20H1 build 19041
+- Windows 10 20H1 build 19041 (20H2 - 22H2: 19042, 19043, 19044, 19045 are Enablement Packages of base 19041)
 - Windows 11 23H2 build 22631
 - Windows 11 24H2 build 26100
 - Windows 11 26H1 build 28000
@@ -138,7 +127,7 @@ NT10 (Windows 11)
 
 - Windows 10 RS3 build 16299
 - Windows 10 RS4 build 17134
-- Windows 10 20H1 build 19041
+- Windows 10 20H1 build 19041 (20H2 - 22H2: 19042, 19043, 19044, 19045 are Enablement Packages of base 19041)
 - Windows 11 21H2 build 22000
 - Windows 11 22H2 build 22631
 - Windows 11 24H2 build 26100
@@ -153,6 +142,18 @@ NT10 (Windows 10)
 
 NT10 (Windows 11)  
 **View online:** https://hfiref0x.github.io/sctables/ARM64/W11_w32ksyscalls.html
+
+## IUM service tables
+
+- Windows 11 22H2 build 22621
+- Windows 11 24H2 build 26100
+- Windows 11 26H1 build 28000
+
+**Located in** 
++ `data\Composition\ARM64\W11\ium` (Windows 11)
+
+NT10 (Windows 10/11)  
+**View online:** https://hfiref0x.github.io/sctables/ARM64/NT10_iumsyscalls.html
 
 # Usage
 

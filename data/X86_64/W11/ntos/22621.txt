@@ -324,7 +324,7 @@ NtQuerySystemEnvironmentValue	362
 NtQuerySystemEnvironmentValueEx	363
 NtQuerySystemInformation	54
 NtQuerySystemInformationEx	364
-NtQuerySystemTime	91
+NtQuerySystemTime	90
 NtQueryTimer	56
 NtQueryTimerResolution	365
 NtQueryValueKey	23
