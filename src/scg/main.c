@@ -22,21 +22,8 @@
 #error ANSI build is not supported
 #endif
 
-#if defined (_MSC_VER)
-#if (_MSC_VER >= 1900)
-#ifdef _DEBUG
-#pragma comment(lib, "vcruntimed.lib")
-#pragma comment(lib, "ucrtd.lib")
-#else
-#pragma comment(lib, "libucrt.lib")
-#pragma comment(lib, "libvcruntime.lib")
-#endif
-#endif
-#endif
-
 #include <Windows.h>
 #include <stdio.h>
-#include <string.h>
 #include <strsafe.h>
 #include "minirtl\cmdline.h"
 #include "minirtl\minirtl.h"
