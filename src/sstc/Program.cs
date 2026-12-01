@@ -4,9 +4,9 @@
 *
 *  TITLE:       PROGRAM.CS
 *
-*  VERSION:     2.20
+*  VERSION:     3.00
 *
-*  DATE:        05 Apr 2026
+*  DATE:        30 Nov 2026
 *
 *  SSTC entrypoint - System Service Table Composer
 * 
@@ -43,11 +43,25 @@ public class CommandLineArguments
     public string TablesDirectory { get; set; } = "tables";
     public bool ValidateOnly { get; set; }
     public bool Verbose { get; set; }
+    public bool Help { get; set; }
 
     public static CommandLineArguments? Parse(string[] args)
     {
         var result = new CommandLineArguments();
         bool hasTableTypeSpecified = false;
+        bool hasFormatSpecified = false;
+
+        bool SetFormat(OutputFormat format)
+        {
+            if (hasFormatSpecified && result.OutputFormat != format)
+            {
+                Console.WriteLine("Error: Output format parameters are mutually exclusive");
+                return false;
+            }
+            result.OutputFormat = format;
+            hasFormatSpecified = true;
+            return true;
+        }
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -57,15 +71,15 @@ public class CommandLineArguments
             {
                 case "-h":
                 case "--html":
-                    result.OutputFormat = OutputFormat.Html;
+                    if (!SetFormat(OutputFormat.Html)) return null;
                     break;
                 case "-c":
                 case "--csv":
-                    result.OutputFormat = OutputFormat.Csv;
+                    if (!SetFormat(OutputFormat.Csv)) return null;
                     break;
                 case "-j":
                 case "--json":
-                    result.OutputFormat = OutputFormat.Json;
+                    if (!SetFormat(OutputFormat.Json)) return null;
                     break;
                 case "-w":
                 case "--win32k":
@@ -105,8 +119,13 @@ public class CommandLineArguments
                 case "--verbose":
                     result.Verbose = true;
                     break;
+                case "--help":
+                case "-?":
+                case "/?":
+                    result.Help = true;
+                    break;
                 default:
-                    Console.WriteLine($"Unrecognized command \"{arg}\"");
+                    Console.WriteLine($"Unrecognized command \"{args[i]}\"");
                     return null;
             }
         }
@@ -126,39 +145,101 @@ public class CommandLineArguments
         Console.WriteLine("  -ium, --ium       - Combine ium syscalls");
         Console.WriteLine("  --validate        - Validate table files without generating output");
         Console.WriteLine("  -v, --verbose     - Show detailed processing information");
+        Console.WriteLine("  --help, -?        - Show this help (note: -h selects HTML output)");
         Console.WriteLine("  Note: Default output format is Markdown if not specified otherwise");
+        Console.WriteLine("  Note: One table type is combined per run; the result is written to the current");
+        Console.WriteLine("        directory (syscalls.*, w32ksyscalls.* or iumsyscalls.*), replacing an existing file");
     }
 }
 
 public class SyscallTableProcessor
 {
+    private const int MaxWarningsShown = 20;
+    private static readonly Regex FirstNumber = new("[0-9]+", RegexOptions.Compiled);
+
     private readonly string[] _tableFiles;
     private readonly List<SyscallEntry> _entries = new();
     private readonly List<string> _tableVersions = new();
+    private readonly List<string> _warnings = new();
     private readonly bool _verbose;
     private int _entriesProcessed = 0;
-    private int _linesSkipped = 0;
+    private int _blankLines = 0;
+    private int _invalidLines = 0;
+
+    public int WarningCount => _warnings.Count;
+    public int ServiceCount => _entries.Count;
+    public IReadOnlyList<string> TableVersions => _tableVersions;
 
     public SyscallTableProcessor(string[] tableFiles, bool verbose)
     {
-        _tableFiles = tableFiles ?? throw new ArgumentNullException(nameof(tableFiles));
+        ArgumentNullException.ThrowIfNull(tableFiles);
+        _tableFiles = (string[])tableFiles.Clone();
         _verbose = verbose;
-
-        Array.Sort(_tableFiles, (a, b) =>
-        {
-            Match matchA = Regex.Match(Path.GetFileNameWithoutExtension(a), @"\d+");
-            Match matchB = Regex.Match(Path.GetFileNameWithoutExtension(b), @"\d+");
-
-            if (matchA.Success && matchB.Success)
-            {
-                int av = int.Parse(matchA.Value, NumberStyles.Integer, CultureInfo.InvariantCulture);
-                int bv = int.Parse(matchB.Value, NumberStyles.Integer, CultureInfo.InvariantCulture);
-                return av.CompareTo(bv);
-            }
-
-            return string.Compare(Path.GetFileName(a), Path.GetFileName(b), StringComparison.Ordinal);
-        });
+        Array.Sort(_tableFiles, CompareTableFiles);
     }
+
+    // Files whose name contains a number come first, ordered by the first number in the name.
+    // Equal numbers and files without a number are ordered by name, which keeps the order complete and deterministic between runs.
+    private static int CompareTableFiles(string a, string b)
+    {
+        string nameA = Path.GetFileNameWithoutExtension(a);
+        string nameB = Path.GetFileNameWithoutExtension(b);
+        Match matchA = FirstNumber.Match(nameA);
+        Match matchB = FirstNumber.Match(nameB);
+
+        if (matchA.Success != matchB.Success)
+            return matchA.Success ? -1 : 1;
+
+        if (matchA.Success)
+        {
+            int result = CompareNumbers(matchA.Value, matchB.Value);
+            if (result != 0)
+                return result;
+        }
+
+        return NaturalCompare(nameA, nameB);
+    }
+
+    private static bool IsDigit(char c) => c >= '0' && c <= '9';
+
+    private static int CompareNumbers(string a, string b)
+    {
+        a = a.TrimStart('0');
+        b = b.TrimStart('0');
+        return a.Length != b.Length ? a.Length.CompareTo(b.Length) : string.CompareOrdinal(a, b);
+    }
+
+    private static int NaturalCompare(string a, string b)
+    {
+        int i = 0, j = 0;
+
+        while (i < a.Length && j < b.Length)
+        {
+            if (IsDigit(a[i]) && IsDigit(b[j]))
+            {
+                int startA = i, startB = j;
+                while (i < a.Length && IsDigit(a[i])) i++;
+                while (j < b.Length && IsDigit(b[j])) j++;
+
+                int result = CompareNumbers(a[startA..i], b[startB..j]);
+                if (result != 0)
+                    return result;
+            }
+            else
+            {
+                int result = a[i].CompareTo(b[j]);
+                if (result != 0)
+                    return result;
+                i++;
+                j++;
+            }
+        }
+
+        int rest = (a.Length - i).CompareTo(b.Length - j);
+        return rest != 0 ? rest : string.CompareOrdinal(a, b);
+    }
+
+    private void Warn(string message) => _warnings.Add(message);
 
     public bool ProcessFiles()
     {
@@ -167,6 +248,7 @@ public class SyscallTableProcessor
         foreach (string tablePath in _tableFiles)
         {
             string tableVersion = Path.GetFileNameWithoutExtension(tablePath);
+            string fileName = Path.GetFileName(tablePath);
             _tableVersions.Add(tableVersion);
 
             try
@@ -175,36 +257,51 @@ public class SyscallTableProcessor
                 if (_verbose)
                     Console.WriteLine($"Processing {tablePath} with {lines.Length} entries");
 
+                var namesInFile = new HashSet<string>(StringComparer.Ordinal);
+                var idsInFile = new Dictionary<int, string>();
+                int validInFile = 0;
+
                 foreach (string line in lines)
                 {
                     if (string.IsNullOrWhiteSpace(line))
                     {
-                        _linesSkipped++;
+                        _blankLines++;
                         continue;
                     }
 
                     int tabIndex = line.IndexOf('\t');
                     if (tabIndex <= 0)
                     {
-                        if (_verbose)
-                            Console.WriteLine($"Warning: Invalid line format in {tablePath}: {line}");
-                        _linesSkipped++;
+                        Warn($"{fileName}: invalid line format: {line}");
+                        _invalidLines++;
                         continue;
                     }
 
                     string serviceName = line[..tabIndex];
-                    if (!int.TryParse(line[(tabIndex + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out int syscallId))
+                    if (!int.TryParse(line[(tabIndex + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out int syscallId) ||
+                        syscallId < 0)
                     {
-                        if (_verbose)
-                            Console.WriteLine($"Warning: Invalid syscall ID in {tablePath}: {line}");
-                        _linesSkipped++;
+                        Warn($"{fileName}: invalid syscall ID: {line}");
+                        _invalidLines++;
                         continue;
                     }
+
+                    if (!namesInFile.Add(serviceName))
+                        Warn($"{fileName}: duplicate service name {serviceName}, the last value ({syscallId}) is used");
+
+                    if (idsInFile.TryGetValue(syscallId, out string? other) && other != serviceName)
+                        Warn($"{fileName}: ID {syscallId} is used by both {other} and {serviceName}");
+                    else
+                        idsInFile[syscallId] = serviceName;
 
                     var entry = FindOrCreateEntry(serviceName);
                     entry.TableIndexes[tableVersion] = syscallId;
                     _entriesProcessed++;
+                    validInFile++;
                 }
+
+                if (validInFile == 0)
+                    Warn($"{fileName}: no valid entries");
             }
             catch (Exception ex)
             {
@@ -214,13 +311,21 @@ public class SyscallTableProcessor
         }
 
         sw.Stop();
+
+        int shown = _verbose ? _warnings.Count : Math.Min(_warnings.Count, MaxWarningsShown);
+        for (int i = 0; i < shown; i++)
+            Console.WriteLine($"Warning: {_warnings[i]}");
+        if (shown < _warnings.Count)
+            Console.WriteLine($"Warning: {_warnings.Count - shown} more warnings, use -v to see all");
+
         if (_verbose)
         {
             Console.WriteLine($"Processing completed in {sw.ElapsedMilliseconds}ms:");
             Console.WriteLine($"  - Files processed: {_tableFiles.Length}");
             Console.WriteLine($"  - Unique services found: {_entries.Count}");
             Console.WriteLine($"  - Total entries processed: {_entriesProcessed}");
-            Console.WriteLine($"  - Lines skipped: {_linesSkipped}");
+            Console.WriteLine($"  - Blank lines skipped: {_blankLines}");
+            Console.WriteLine($"  - Invalid lines skipped: {_invalidLines}");
         }
 
         return true;
@@ -284,7 +389,7 @@ public class SyscallTableProcessor
         foreach (string version in _tableVersions)
         {
             writer.Write(",");
-            writer.Write(version);
+            writer.Write(EscapeCsvField(version));
         }
         writer.WriteLine();
 
@@ -328,39 +433,176 @@ public class SyscallTableProcessor
         return firstSeen;
     }
 
+    private const string HtmlCss = """
+        body{font-family:"Segoe UI",-apple-system,BlinkMacSystemFont,Roboto,"Helvetica Neue",sans-serif;line-height:1.4;color:#333;background-color:#fff;padding:0 5vw 90vh}
+        h1{font-size:1.6em;margin:.8em 0 .2em}
+        .scope{margin:0 0 1em;color:#444}
+        .scope-badge{display:inline-block;padding:.05em .6em;margin-right:.5em;border-radius:4px;background:#666;color:#fff;font-weight:700}
+        table{margin:1em 0;border-collapse:collapse;border:.1em solid #d6d6d6;width:100%}
+        caption{text-align:left;padding:.25em .5em .5em;font-size:1.2em;font-weight:700}
+        th,td{padding:.25em .5em .25em 1em;vertical-align:text-top;text-align:left;text-indent:-.5em;border:.1em solid #d6d6d6}
+        th{vertical-align:bottom;background-color:#666;color:#fff;position:sticky;top:0;z-index:2}
+        tr:nth-child(even){background-color:rgba(0,0,0,.05)}
+        tr:nth-child(odd){background-color:rgba(255,255,255,.05)}
+        .search-box{margin:1em 0;padding:.5em;width:100%;max-width:500px;font-size:1em;border:1px solid #ccc;border-radius:4px}
+        .filter-container{display:flex;flex-wrap:wrap;gap:10px;margin:15px 0}
+        .filter-item{cursor:pointer;padding:5px 10px;background-color:#eee;border-radius:4px;font-size:.9em}
+        .filter-item.active{background-color:#666;color:#fff}
+        .filter-button{cursor:pointer;padding:5px 10px;background-color:#555;color:#fff;border:none;border-radius:4px;margin-left:10px}
+        th.filtered{background-color:#4b9e4a}
+        .col-hidden{display:none}
+        .highlight-diff{background-color:rgba(255,235,59,.3)!important;font-weight:700;color:#d32f2f}
+        .highlight-same{background-color:rgba(76,175,80,.2)!important}
+        """;
+
+    private const string HtmlJs = """
+        var activeColumns = [];
+
+        function filterTable() {
+          var query = document.getElementById("searchInput").value.toUpperCase();
+          var rows = document.querySelector("table").getElementsByTagName("tr");
+          for (var i = 1; i < rows.length; i++) {
+            var cell = rows[i].getElementsByTagName("td")[1];
+            if (cell) {
+              rows[i].style.display = cell.textContent.toUpperCase().indexOf(query) > -1 ? "" : "none";
+            }
+          }
+        }
+
+        function setColumnVisibility(index, visible) {
+          var rows = document.querySelector("table").getElementsByTagName("tr");
+          for (var r = 0; r < rows.length; r++) {
+            var cells = r === 0 ? rows[r].getElementsByTagName("th") : rows[r].getElementsByTagName("td");
+            if (index < cells.length) {
+              cells[index].classList.toggle("col-hidden", !visible);
+            }
+          }
+        }
+
+        function clearHighlighting() {
+          document.querySelectorAll(".highlight-diff, .highlight-same").forEach(function (cell) {
+            cell.classList.remove("highlight-diff", "highlight-same");
+          });
+        }
+
+        function highlightDifferences() {
+          // Always start clean, otherwise highlights of the previous selection stay visible.
+          clearHighlighting();
+          if (activeColumns.length <= 1) return;
+
+          var rows = document.querySelector("table").getElementsByTagName("tr");
+          for (var r = 1; r < rows.length; r++) {
+            var cells = rows[r].getElementsByTagName("td");
+            var values = [];
+            activeColumns.forEach(function (c) {
+              if (c < cells.length) {
+                var value = cells[c].textContent.trim();
+                if (value) values.push(value);
+              }
+            });
+            if (values.length < 2) continue;
+
+            var same = values.every(function (v) { return v === values[0]; });
+            activeColumns.forEach(function (c) {
+              if (c < cells.length && cells[c].textContent.trim()) {
+                cells[c].classList.add(same ? "highlight-same" : "highlight-diff");
+              }
+            });
+          }
+        }
+
+        function toggleColumnFilter(index) {
+          var position = activeColumns.indexOf(index);
+          if (position > -1) activeColumns.splice(position, 1); else activeColumns.push(index);
+
+          var headers = document.querySelectorAll("table th");
+          for (var c = 2; c < headers.length; c++) {
+            var selected = activeColumns.indexOf(c) > -1;
+            headers[c].classList.toggle("filtered", selected);
+            setColumnVisibility(c, activeColumns.length === 0 || selected);
+          }
+          highlightDifferences();
+        }
+
+        function showAllColumns() {
+          document.querySelectorAll(".filter-item").forEach(function (chip) {
+            chip.classList.remove("active");
+          });
+          activeColumns = [];
+          var headers = document.querySelectorAll("table th");
+          for (var c = 2; c < headers.length; c++) {
+            headers[c].classList.remove("filtered");
+            setColumnVisibility(c, true);
+          }
+          clearHighlighting();
+        }
+
+        function setupColumnFilters() {
+          var headers = document.querySelectorAll("table th");
+          var container = document.getElementById("filterContainer");
+          for (var c = 2; c < headers.length; c++) {
+            var chip = document.createElement("span");
+            chip.className = "filter-item";
+            chip.textContent = headers[c].textContent;
+            chip.setAttribute("data-column", c);
+            chip.onclick = function () {
+              this.classList.toggle("active");
+              toggleColumnFilter(parseInt(this.getAttribute("data-column"), 10));
+            };
+            container.appendChild(chip);
+          }
+          var button = document.createElement("button");
+          button.className = "filter-button";
+          button.textContent = "Show All";
+          button.onclick = showAllColumns;
+          container.appendChild(button);
+        }
+
+        window.onload = setupColumnFilters;
+        """;
+
     public void WriteHtmlTable(string outputPath, TableType tableType)
     {
-        const string css = "body{font-family:\"Segoe UI\",-apple-system,BlinkMacSystemFont,Roboto,\"Helvetica Neue\",sans-serif;line-height:1.4;color:#333;background-color:#fff;padding:0 5vw}table{margin:1em 0;border-collapse:collapse;border:.1em solid #d6d6d6;width:100%}caption{text-align:left;padding:.25em .5em .5em;font-size:1.2em;font-weight:700}th,td{padding:.25em .5em .25em 1em;vertical-align:text-top;text-align:left;text-indent:-.5em;border:.1em solid #d6d6d6}th{vertical-align:bottom;background-color:#666;color:#fff;position:sticky;top:0;z-index:2;cursor:pointer}tr:nth-child(even){background-color:rgba(0,0,0,.05)}tr:nth-child(odd){background-color:rgba(255,255,255,.05)}th[scope=row]{position:sticky;left:0;z-index:1;vertical-align:top;color:inherit;background-color:inherit;background:linear-gradient(90deg,transparent 0,transparent calc(100% - .05em),#d6d6d6 calc(100% - .05em),#d6d6d6 100%)}table:nth-of-type(2) th:not([scope=row]):first-child{left:0;z-index:3;background:linear-gradient(90deg,#666 0,#666 calc(100% - .05em),#ccc calc(100% - .05em),#ccc 100%)}th[scope=row]+td{min-width:24em}th[scope=row]{min-width:20em}body{padding-bottom:90vh}.search-box{margin:1em 0;padding:.5em;width:100%;max-width:500px;font-size:1em;border:1px solid #ccc;border-radius:4px}.filter-container{display:flex;flex-wrap:wrap;gap:10px;margin:15px 0}.filter-item{cursor:pointer;padding:5px 10px;background-color:#eee;border-radius:4px;font-size:.9em}.filter-item.active{background-color:#666;color:#fff}.filter-button{cursor:pointer;padding:5px 10px;background-color:#555;color:#fff;border:none;border-radius:4px;margin-left:10px}th.filtered{background-color:#4b9e4a}.col-hidden{display:none}.highlight-diff{background-color:rgba(255,235,59,.3)!important;font-weight:700;color:#d32f2f}.highlight-same{background-color:rgba(76,175,80,.2)!important}";
-        const string js = "function filterTable(){var t,e,n,l,r,i,o;for(t=document.getElementById(\"searchInput\"),e=t.value.toUpperCase(),n=document.querySelector(\"table\"),l=n.getElementsByTagName(\"tr\"),i=1;i<l.length;i++)(r=l[i].getElementsByTagName(\"td\")[1])&&((o=r.textContent||r.innerText).toUpperCase().indexOf(e)>-1?l[i].style.display=\"\":l[i].style.display=\"none\")}var activeColumns=[];function toggleColumnFilter(t){var e=activeColumns.indexOf(t);e>-1?activeColumns.splice(e,1):activeColumns.push(t);var n=document.querySelectorAll(\"table th\");if(0===activeColumns.length){for(var l=2;l<n.length;l++)n[l].classList.remove(\"filtered\"),toggleColumnVisibility(l,!0);return void clearHighlighting()}for(l=2;l<n.length;l++){var r=activeColumns.includes(l);n[l].classList.toggle(\"filtered\",r),toggleColumnVisibility(l,r)}highlightDifferences()}function toggleColumnVisibility(t,e){for(var n=document.querySelector(\"table\"),l=n.getElementsByTagName(\"tr\"),r=0;r<l.length;r++){var i=0===r?l[r].getElementsByTagName(\"th\"):l[r].getElementsByTagName(\"td\");t<i.length&&(e?i[t].classList.remove(\"col-hidden\"):i[t].classList.add(\"col-hidden\"))}}function highlightDifferences(){if(!(activeColumns.length<=1)){for(var t=document.querySelector(\"table\"),e=t.getElementsByTagName(\"tr\"),n=1;n<e.length;n++){for(var l=e[n].getElementsByTagName(\"td\"),r=[],i=0;i<activeColumns.length;i++){var o=activeColumns[i];if(o<l.length){var s=l[o].textContent.trim();s&&r.push(s)}}var a=r.length>0;for(i=1;i<r.length;i++)if(r[i]!==r[0]){a=!1;break}for(i=0;i<activeColumns.length;i++)if((o=activeColumns[i])<l.length&&l[o].textContent.trim()){l[o].classList.remove(\"highlight-diff\",\"highlight-same\"),a?r.length>1&&l[o].classList.add(\"highlight-same\"):l[o].classList.add(\"highlight-diff\")}}}}function clearHighlighting(){document.querySelectorAll(\".highlight-diff, .highlight-same\").forEach(function(t){t.classList.remove(\"highlight-diff\",\"highlight-same\")})}function setupColumnFilters(){var t=document.querySelectorAll(\"table th\"),e=document.getElementById(\"filterContainer\");for(var n=2;n<t.length;n++){var l=t[n].textContent,r=document.createElement(\"span\");r.className=\"filter-item\",r.textContent=l,r.setAttribute(\"data-column\",n),r.onclick=function(){this.classList.toggle(\"active\"),toggleColumnFilter(parseInt(this.getAttribute(\"data-column\")))},e.appendChild(r)}var i=document.createElement(\"button\");i.className=\"filter-button\",i.textContent=\"Show All\",i.onclick=function(){for(var e=document.querySelectorAll(\".filter-item\"),n=0;n<e.length;n++)e[n].classList.remove(\"active\");activeColumns=[];for(var l=2;l<t.length;l++)t[l].classList.remove(\"filtered\"),toggleColumnVisibility(l,!0);clearHighlighting()},e.appendChild(i)}window.onload=setupColumnFilters;";
-
         var firstSeen = ComputeFirstSeenVersions();
         var grouped = _tableVersions
             .Select(version => _entries
                 .Where(e => firstSeen[e.ServiceName] == version)
-                .OrderBy(e => e.ServiceName)
+                .OrderBy(e => e.ServiceName, StringComparer.Ordinal)
                 .ToList())
             .ToList();
 
-        using var writer = new StreamWriter(outputPath, false, Encoding.UTF8);
-
-        string tableTitle = tableType switch
+        (string scopeName, string tableTitle) = tableType switch
         {
-            TableType.Ium => "IUM System Service Table",
-            TableType.Win32k => "Win32k System Service Table",
-            _ => "NT OS System Service Table",
+            TableType.Ium => ("IUM", "IUM (Isolated User Mode) System Service Table"),
+            TableType.Win32k => ("Win32k", "Win32k System Service Table"),
+            _ => ("Ntoskrnl", "Ntoskrnl (NT OS) System Service Table"),
         };
 
         string encodedTableTitle = WebUtility.HtmlEncode(tableTitle);
+        string encodedScopeName = WebUtility.HtmlEncode(scopeName);
 
-        writer.Write("<!DOCTYPE html><html><head><title>");
+        string buildsText = _tableVersions.Count switch
+        {
+            0 => "no builds",
+            1 => $"1 build: {_tableVersions[0]}",
+            _ => $"{_tableVersions.Count} builds: {_tableVersions[0]} \u2013 {_tableVersions[^1]}",
+        };
+
+        using var writer = new StreamWriter(outputPath, false, Encoding.UTF8);
+
+        writer.Write("<!DOCTYPE html><html lang=\"en\"><head><title>");
         writer.Write(encodedTableTitle);
         writer.Write("</title><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><style>");
-        writer.Write(css);
+        writer.Write(HtmlCss);
         writer.Write("</style><script>");
-        writer.Write(js);
+        writer.Write(HtmlJs);
         writer.Write("</script></head><body>");
 
-        writer.Write("<input type=\"text\" id=\"searchInput\" class=\"search-box\" onkeyup=\"filterTable()\" placeholder=\"Search for syscalls...\">");
+        writer.Write($"<header><h1>{encodedTableTitle}</h1>");
+        writer.Write($"<p class=\"scope\"><span class=\"scope-badge\">Scope: {encodedScopeName}</span>");
+        writer.Write($"{WebUtility.HtmlEncode(buildsText)} \u00B7 {_entries.Count} {(_entries.Count == 1 ? "service" : "services")}</p></header>");
+
+        writer.Write("<input type=\"text\" id=\"searchInput\" class=\"search-box\" oninput=\"filterTable()\" placeholder=\"Search for syscalls...\" aria-label=\"Search for syscalls\">");
         writer.Write("<div id=\"filterContainer\" class=\"filter-container\">");
         writer.Write("<strong>Select:</strong>");
         writer.Write("</div>");
@@ -416,6 +658,8 @@ class Program
 {
     static int Main(string[] args)
     {
+        CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
+        CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.InvariantCulture;
         Thread.CurrentThread.CurrentCulture = CultureInfo.InvariantCulture;
         Thread.CurrentThread.CurrentUICulture = CultureInfo.InvariantCulture;
 
@@ -435,6 +679,12 @@ class Program
         if (options == null)
             return 2;
 
+        if (options.Help)
+        {
+            CommandLineArguments.ShowHelp();
+            return 0;
+        }
+
         string subDir = options.TableType switch
         {
             TableType.Win32k => "win32k",
@@ -447,7 +697,9 @@ class Program
         string[] tableFiles;
         try
         {
-            tableFiles = Directory.GetFiles(lookupPath, "*.txt");
+            tableFiles = Directory.GetFiles(lookupPath, "*.txt")
+                .Where(f => string.Equals(Path.GetExtension(f), ".txt", StringComparison.OrdinalIgnoreCase))
+                .ToArray();
             if (tableFiles.Length == 0)
             {
                 Console.WriteLine($"No table files found in {lookupPath}");
@@ -469,6 +721,11 @@ class Program
 
         if (options.ValidateOnly)
         {
+            if (processor.WarningCount > 0)
+            {
+                Console.WriteLine($"Table files have {processor.WarningCount} problem(s).");
+                return 7;
+            }
             Console.WriteLine("Table files validated successfully.");
             return 0;
         }
