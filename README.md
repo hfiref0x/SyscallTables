@@ -101,6 +101,7 @@ NT10 (Windows 11)
 
 NT10 (Windows 10)  
 **View online:** https://hfiref0x.github.io/sctables/X86_64/NT10_iumsyscalls.html
+
 NT10 (Windows 11)
 **View online:** https://hfiref0x.github.io/sctables/X86_64/W11_iumsyscalls.html
 
@@ -153,6 +154,7 @@ NT10 (Windows 11)
 
 **Located in** 
 + `data\Composition\ARM64\W11\ium` (Windows 11)
+
 **View online:** https://hfiref0x.github.io/sctables/ARM64/W11_iumsyscalls.html
 
 # Usage
