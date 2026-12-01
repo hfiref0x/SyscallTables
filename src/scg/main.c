@@ -1,12 +1,12 @@
 /*******************************************************************************
 *
-*  (C) COPYRIGHT AUTHORS, 2018 - 2024
+*  (C) COPYRIGHT AUTHORS, 2018 - 2026
 *
 *  TITLE:       MAIN.C
 *
-*  VERSION:     1.30
+*  VERSION:     1.50
 *
-*  DATE:        18 Aug 2024
+*  DATE:        28 Nov 2026
 *
 *  Ntdll/Win32u/Iumdll Syscall dumper
 *  Based on gr8 scg project
@@ -36,6 +36,7 @@
 
 #include <Windows.h>
 #include <stdio.h>
+#include <string.h>
 #include <strsafe.h>
 #include "minirtl\cmdline.h"
 #include "minirtl\minirtl.h"
@@ -43,6 +44,30 @@
 #include <Zydis.h>
 
 #pragma comment(lib, "version.lib")
+
+//
+// Exit codes.
+//
+// 0 - table produced, every candidate export resolved.
+// 1 - usage.
+// 2 - fatal: unknown dll, unreadable/corrupted image, no exports; stdout is empty.
+// 3 - table produced but some candidate exports could not be resolved,
+//     treat the result as suspicious (see stderr).
+//
+#define SCG_EXIT_OK         0
+#define SCG_EXIT_USAGE      1
+#define SCG_EXIT_FATAL      2
+#define SCG_EXIT_PARTIAL    3
+
+#define SCG_MAX_IMAGE_SIZE  (256 * 1024 * 1024)
+#define SCG_MAX_NAMES       100000
+#define SCG_STUB_WINDOW     32
+
+#define SCG_ARM64_SVC_MASK  0xFFE0001F
+#define SCG_ARM64_SVC_OPC   0xD4000001
+
+#define SCG_ARM64_STUB_WORDS 32         // instructions inspected in a non-syscall ARM64 body
+#define SCG_ARM64_RET       0xD65F03C0
 
 typedef enum tagScgDllType {
     ScgNtDll = 0,
@@ -56,24 +81,74 @@ typedef struct _LANGANDCODEPAGE {
     WORD wCodePage;
 } LANGANDCODEPAGE, * LPTRANSLATE;
 
+typedef struct _SCG_IMAGE {
+    PBYTE Base;                         // flat view of the file
+    SIZE_T Size;
+    WORD Machine;
+    WORD NumberOfSections;
+    PIMAGE_SECTION_HEADER Sections;
+    ULONG ExportRva;
+    ULONG ExportSize;
+} SCG_IMAGE, * PSCG_IMAGE;
+
+//
+// Result of stub analysis.
+//
+// StubResolved    - syscall number extracted.
+// StubPlaceholder - code was decoded up to the first ret and contains no syscall number at all
+//                   (e.g. win32u exports that were reduced to a RaiseFailFastException stub when
+//                   the syscall was removed).
+// StubUnresolved  - anything else: decode failure, number without kernel transition,
+//                   unexpected shape.
+//
+// StubKnownNonSyscall - user-mode pseudo-syscalls such as ntdll!NtQuerySystemTime.
+//
+typedef enum _SCG_STUB_STATUS {
+    StubResolved = 0,
+    StubPlaceholder,
+    StubUnresolved,
+    StubKnownNonSyscall
+} SCG_STUB_STATUS;
+
+#define SCG_MAX_PLACEHOLDER_RVA 64
+
+typedef struct _SCG_STATS {
+    ULONG Exports;                      // named exports
+    ULONG Skipped;                      // prefix mismatch
+    ULONG Forwarded;                    // forwarders with matching prefix
+    ULONG Candidates;                   // matching prefix, not forwarded
+    ULONG Resolved;
+    ULONG Placeholders;                 // exports without syscall number, see StubPlaceholder
+    ULONG KnownNonSyscall;              // exports from g_KnownNonSyscalls that did not resolve
+    ULONG Unresolved;
+    ULONG PlaceholderRvaCount;          // distinct placeholder stubs (capped)
+    ULONG PlaceholderRva[SCG_MAX_PLACEHOLDER_RVA];
+} SCG_STATS, * PSCG_STATS;
+
 #ifndef RtlOffsetToPointer
 #define RtlOffsetToPointer(Base, Offset)  ((PCHAR)( ((PCHAR)(Base)) + ((ULONG_PTR)(Offset))))
 #endif
 
 /*
-* MapInputFile
+* MapInputFileFlat
 *
 * Purpose:
 *
-* Create mapped section from input file.
+* Map input file as raw data (not as image) so the host architecture does not matter.
 *
 */
-PVOID MapInputFile(
-    _In_ LPCWSTR lpFileName
+BOOLEAN MapInputFileFlat(
+    _In_ LPCWSTR lpFileName,
+    _Out_ PBYTE* Base,
+    _Out_ PSIZE_T Size
 )
 {
     HANDLE hFile, hMapping;
-    PVOID  pvImageBase = NULL;
+    PVOID pvBase = NULL;
+    LARGE_INTEGER fileSize;
+
+    *Base = NULL;
+    *Size = 0;
 
     hFile = CreateFile(lpFileName,
         GENERIC_READ,
@@ -85,25 +160,243 @@ PVOID MapInputFile(
         0,
         NULL);
 
-    if (hFile != INVALID_HANDLE_VALUE) {
+    if (hFile == INVALID_HANDLE_VALUE)
+        return FALSE;
 
+    if (GetFileSizeEx(hFile, &fileSize) &&
+        fileSize.QuadPart >= (LONGLONG)sizeof(IMAGE_DOS_HEADER) &&
+        fileSize.QuadPart <= (LONGLONG)SCG_MAX_IMAGE_SIZE)
+    {
         hMapping = CreateFileMapping(hFile,
             NULL,
-            PAGE_READONLY | SEC_IMAGE,
+            PAGE_READONLY,
             0,
             0,
             NULL);
 
         if (hMapping != NULL) {
 
-            pvImageBase = MapViewOfFile(hMapping,
+            pvBase = MapViewOfFile(hMapping,
                 FILE_MAP_READ, 0, 0, 0);
 
             CloseHandle(hMapping);
         }
-        CloseHandle(hFile);
     }
-    return pvImageBase;
+
+    CloseHandle(hFile);
+
+    if (pvBase == NULL)
+        return FALSE;
+
+    *Base = (PBYTE)pvBase;
+    *Size = (SIZE_T)fileSize.QuadPart;
+    return TRUE;
+}
+
+/*
+* InitImage
+*
+* Purpose:
+*
+* Validate PE headers and fill SCG_IMAGE.
+*
+*/
+BOOLEAN InitImage(
+    _In_ PBYTE Base,
+    _In_ SIZE_T Size,
+    _Out_ PSCG_IMAGE Image
+)
+{
+    PIMAGE_DOS_HEADER dosHeader = (PIMAGE_DOS_HEADER)Base;
+    PIMAGE_FILE_HEADER fileHeader;
+    PIMAGE_DATA_DIRECTORY exportDir;
+    ULONGLONG ntOffset, optOffset, secOffset, dirOffset;
+    ULONG numberOfRvaAndSizes;
+    WORD magic, optSize;
+    BOOLEAN is64;
+
+    RtlSecureZeroMemory(Image, sizeof(SCG_IMAGE));
+
+    if (dosHeader->e_magic != IMAGE_DOS_SIGNATURE || dosHeader->e_lfanew <= 0)
+        return FALSE;
+
+    ntOffset = (ULONGLONG)dosHeader->e_lfanew;
+    if (ntOffset + sizeof(DWORD) + sizeof(IMAGE_FILE_HEADER) > Size)
+        return FALSE;
+
+    if (*(DWORD*)(Base + ntOffset) != IMAGE_NT_SIGNATURE)
+        return FALSE;
+
+    fileHeader = (PIMAGE_FILE_HEADER)(Base + ntOffset + sizeof(DWORD));
+    optOffset = ntOffset + sizeof(DWORD) + sizeof(IMAGE_FILE_HEADER);
+    optSize = fileHeader->SizeOfOptionalHeader;
+
+    if (optSize < sizeof(WORD) || optOffset + optSize > Size)
+        return FALSE;
+
+    magic = *(WORD*)(Base + optOffset);
+
+    switch (fileHeader->Machine) {
+    case IMAGE_FILE_MACHINE_I386:
+        is64 = FALSE;
+        if (magic != IMAGE_NT_OPTIONAL_HDR32_MAGIC)
+            return FALSE;
+        break;
+    case IMAGE_FILE_MACHINE_AMD64:
+    case IMAGE_FILE_MACHINE_ARM64:
+        is64 = TRUE;
+        if (magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC)
+            return FALSE;
+        break;
+    default:
+        fprintf_s(stderr, "scg: unexpected image machine type %04lx\n", (ULONG)fileHeader->Machine);
+        return FALSE;
+    }
+
+    //
+    // Locate export data directory, must be inside optional header.
+    //
+    if (is64) {
+        if (optSize < FIELD_OFFSET(IMAGE_OPTIONAL_HEADER64, DataDirectory) + sizeof(IMAGE_DATA_DIRECTORY))
+            return FALSE;
+        numberOfRvaAndSizes = ((PIMAGE_OPTIONAL_HEADER64)(Base + optOffset))->NumberOfRvaAndSizes;
+        dirOffset = optOffset + FIELD_OFFSET(IMAGE_OPTIONAL_HEADER64, DataDirectory);
+    }
+    else {
+        if (optSize < FIELD_OFFSET(IMAGE_OPTIONAL_HEADER32, DataDirectory) + sizeof(IMAGE_DATA_DIRECTORY))
+            return FALSE;
+        numberOfRvaAndSizes = ((PIMAGE_OPTIONAL_HEADER32)(Base + optOffset))->NumberOfRvaAndSizes;
+        dirOffset = optOffset + FIELD_OFFSET(IMAGE_OPTIONAL_HEADER32, DataDirectory);
+    }
+
+    if (numberOfRvaAndSizes < 1)
+        return FALSE;
+
+    exportDir = (PIMAGE_DATA_DIRECTORY)(Base + dirOffset);
+
+    //
+    // Section table.
+    //
+    secOffset = optOffset + optSize;
+    if (secOffset + (ULONGLONG)fileHeader->NumberOfSections * sizeof(IMAGE_SECTION_HEADER) > Size)
+        return FALSE;
+
+    Image->Base = Base;
+    Image->Size = Size;
+    Image->Machine = fileHeader->Machine;
+    Image->NumberOfSections = fileHeader->NumberOfSections;
+    Image->Sections = (PIMAGE_SECTION_HEADER)(Base + secOffset);
+    Image->ExportRva = exportDir->VirtualAddress;
+    Image->ExportSize = exportDir->Size;
+
+    return (Image->ExportRva != 0 && Image->ExportSize >= sizeof(IMAGE_EXPORT_DIRECTORY));
+}
+
+/*
+* RvaToPtr
+*
+* Purpose:
+*
+* Convert RVA to pointer inside flat file view.
+* Available receives number of valid bytes from returned pointer to the end of section raw data.
+*
+*/
+PBYTE RvaToPtr(
+    _In_ PSCG_IMAGE Image,
+    _In_ ULONG Rva,
+    _Out_opt_ PSIZE_T Available
+)
+{
+    WORD i;
+    ULONG limit, delta;
+    ULONGLONG offset;
+    SIZE_T avail;
+    PIMAGE_SECTION_HEADER sec;
+
+    if (Available)
+        *Available = 0;
+
+    for (i = 0; i < Image->NumberOfSections; i++) {
+
+        sec = &Image->Sections[i];
+
+        limit = sec->SizeOfRawData;
+        if (sec->Misc.VirtualSize != 0 && sec->Misc.VirtualSize < limit)
+            limit = sec->Misc.VirtualSize;
+
+        if (Rva >= sec->VirtualAddress && (Rva - sec->VirtualAddress) < limit) {
+
+            delta = Rva - sec->VirtualAddress;
+            offset = (ULONGLONG)sec->PointerToRawData + delta;
+
+            if (offset >= Image->Size)
+                return NULL;
+
+            avail = (SIZE_T)(limit - delta);
+            if (avail > Image->Size - (SIZE_T)offset)
+                avail = Image->Size - (SIZE_T)offset;
+
+            if (Available)
+                *Available = avail;
+
+            return Image->Base + (SIZE_T)offset;
+        }
+    }
+
+    return NULL;
+}
+
+/*
+* RvaToPtrChecked
+*
+* Purpose:
+*
+* Same as RvaToPtr but requires at least Length valid bytes.
+*
+*/
+PBYTE RvaToPtrChecked(
+    _In_ PSCG_IMAGE Image,
+    _In_ ULONG Rva,
+    _In_ SIZE_T Length
+)
+{
+    SIZE_T available;
+    PBYTE ptr = RvaToPtr(Image, Rva, &available);
+
+    if (ptr == NULL || available < Length)
+        return NULL;
+
+    return ptr;
+}
+
+/*
+* GetStringAtRva
+*
+* Purpose:
+*
+* Return zero terminated ANSI string at RVA or NULL if it is not terminated in bounds.
+*
+*/
+LPCSTR GetStringAtRva(
+    _In_ PSCG_IMAGE Image,
+    _In_ ULONG Rva
+)
+{
+    SIZE_T available, i;
+    PCHAR p = (PCHAR)RvaToPtr(Image, Rva, &available);
+
+    if (p == NULL)
+        return NULL;
+
+    if (available > MAX_PATH)
+        available = MAX_PATH;
+
+    for (i = 0; i < available; i++) {
+        if (p[i] == 0)
+            return p;
+    }
+
+    return NULL;
 }
 
 /*
@@ -169,108 +462,371 @@ ScgDllType GetDllType(
     return dllType;
 }
 
-VOID ProcessExportEntry(
-    _In_ PCHAR FunctionCode,
-    _In_ PCHAR FunctionName,
-    _In_ ScgDllType DllType,
-    _In_ WORD MachineType
+/*
+* ResolveStubX86X64
+*
+* Purpose:
+*
+* Extract syscall id from x86/x64 stub.
+*
+* Accepted shape: mov eax, imm32 ... (syscall | sysenter | int | call) before the first ret.
+* A body that reaches ret without ever loading a syscall number is a placeholder.
+*
+*/
+SCG_STUB_STATUS ResolveStubX86X64(
+    _In_ PBYTE Code,
+    _In_ SIZE_T Available,
+    _In_ WORD MachineType,
+    _Out_ PDWORD SyscallId
 )
 {
-    size_t cchFuncName = 0;
-    DWORD sid;
-    PBYTE ptrCode;
-    ULONG i, max, value;
-
-    USHORT targetUShort;
-    ZydisDisassembledInstruction instruction;
-    ZyanU64 runtime_address;
-    ZyanUSize offset;
     ZydisMachineMode machineMode;
-    CHAR nameBuffer[MAX_PATH];
+    ZydisDisassembledInstruction instruction;
+    SIZE_T window = Available, offset = 0;
+    BOOLEAN haveId = FALSE;
+    DWORD sid = 0;
 
-    switch (DllType) {
-    case ScgIumDll:
-        targetUShort = 'uI';
-        break;
-    case ScgWin32u:
-        targetUShort = 'tN';
-        break;
-    default:
-        targetUShort = 'wZ';
-        break;
-    }
+    if (window > SCG_STUB_WINDOW)
+        window = SCG_STUB_WINDOW;
 
-    if (*(USHORT*)FunctionName != targetUShort) {
-        return;
-    }
+    machineMode = (MachineType == IMAGE_FILE_MACHINE_I386) ?
+        ZYDIS_MACHINE_MODE_LEGACY_32 : ZYDIS_MACHINE_MODE_LONG_64;
 
-    if (S_OK != StringCchLengthA(FunctionName, MAX_PATH, &cchFuncName))
-    {
-        printf_s("scg: Unexpected function name length %zu\r\n", cchFuncName);
-    }
-
-    if (S_OK != StringCchCopyNA(nameBuffer, MAX_PATH, FunctionName, cchFuncName))
-    {
-        printf_s("scg: Unexpected error with function name\r\n");
-    }
-
-    sid = (DWORD)-1;
-    ptrCode = (PBYTE)FunctionCode;
-    i = 0;
-
-    switch (MachineType)
-    {
-    case IMAGE_FILE_MACHINE_I386:
-        max = 16;
-        machineMode = ZYDIS_MACHINE_MODE_LEGACY_32;
-        break;
-    case IMAGE_FILE_MACHINE_AMD64:
-    default:
-        max = 32;
-        machineMode = ZYDIS_MACHINE_MODE_LONG_64;
-        break;
-    }
-
-    if (MachineType == IMAGE_FILE_MACHINE_AMD64 ||
-        MachineType == IMAGE_FILE_MACHINE_I386)
-    {
-        offset = 0;
-        runtime_address = (ZyanU64)ptrCode;
+    while (offset < window) {
 
         RtlSecureZeroMemory(&instruction, sizeof(instruction));
 
-        while (ZYAN_SUCCESS(ZydisDisassembleIntel(
+        if (!ZYAN_SUCCESS(ZydisDisassembleIntel(
             machineMode,
-            runtime_address,
-            ptrCode + offset,
-            max - offset,
+            (ZyanU64)(ULONG_PTR)(Code + offset),
+            Code + offset,
+            window - offset,
             &instruction)))
         {
+            break;
+        }
+
+        if (!haveId) {
             //
-            // mov reg, SyscallId
+            // mov eax, SyscallId
             //
             if (instruction.info.length == 5 &&
                 instruction.info.mnemonic == ZYDIS_MNEMONIC_MOV &&
                 instruction.info.operand_count == 2 &&
                 instruction.operands[0].type == ZYDIS_OPERAND_TYPE_REGISTER &&
+                instruction.operands[0].reg.value == ZYDIS_REGISTER_EAX &&
                 instruction.operands[1].type == ZYDIS_OPERAND_TYPE_IMMEDIATE)
             {
                 sid = (DWORD)instruction.operands[1].imm.value.u;
+                haveId = TRUE;
+            }
+        }
+        else {
+            //
+            // Transition to kernel (WOW64 and legacy x86 stubs use call).
+            //
+            switch (instruction.info.mnemonic) {
+            case ZYDIS_MNEMONIC_SYSCALL:
+            case ZYDIS_MNEMONIC_SYSENTER:
+            case ZYDIS_MNEMONIC_INT:
+            case ZYDIS_MNEMONIC_CALL:
+                *SyscallId = sid;
+                return StubResolved;
+            default:
                 break;
             }
-            offset += instruction.info.length;
-            runtime_address += instruction.info.length;
         }
-    }
-    else if (MachineType == IMAGE_FILE_MACHINE_ARM64) {
+
         //
-        // SVC SyscallId
+        // Never decode past the end of the function: whatever follows (padding or the
+        // next export) must not contribute a syscall number to this one.
         //
-        value = *(DWORD*)ptrCode;
-        sid = (value >> 5) & 0xffff;
+        switch (instruction.info.mnemonic) {
+
+        case ZYDIS_MNEMONIC_RET:
+            //
+            // ret without a syscall number is a placeholder, ret after a number
+            // but without a kernel transition is not a shape we know.
+            //
+            return haveId ? StubUnresolved : StubPlaceholder;
+
+        case ZYDIS_MNEMONIC_JMP:
+            //
+            // Tail call through an import (jmp [rip+x]) ends placeholder stubs that jump to
+            // RaiseFailFastException, a syscall stub never does that. Direct jumps are not
+            // classified, a human has to look at them.
+            //
+            if (!haveId &&
+                instruction.info.operand_count > 0 &&
+                instruction.operands[0].type == ZYDIS_OPERAND_TYPE_MEMORY)
+            {
+                return StubPlaceholder;
+            }
+            return StubUnresolved;
+
+        case ZYDIS_MNEMONIC_INT3:
+        case ZYDIS_MNEMONIC_UD2:
+        case ZYDIS_MNEMONIC_HLT:
+            return StubUnresolved;
+
+        default:
+            break;
+        }
+
+        offset += instruction.info.length;
     }
 
-    if (sid != (DWORD)-1) {
+    return StubUnresolved;
+}
+
+/*
+* ResolveStubArm64
+*
+* Purpose:
+*
+* Extract syscall id from ARM64 stub (first instruction SVC #imm16) or classify the body as placeholder.
+*
+*/
+SCG_STUB_STATUS ResolveStubArm64(
+    _In_ PBYTE Code,
+    _In_ SIZE_T Available,
+    _Out_ PDWORD SyscallId
+)
+{
+    DWORD value;
+    SIZE_T i, count = Available / sizeof(DWORD);
+
+    if (count > SCG_ARM64_STUB_WORDS)
+        count = SCG_ARM64_STUB_WORDS;
+
+    if (count == 0)
+        return StubUnresolved;
+
+    RtlCopyMemory(&value, Code, sizeof(value));
+
+    //
+    // A syscall stub starts with SVC #imm16.
+    //
+    if ((value & SCG_ARM64_SVC_MASK) == SCG_ARM64_SVC_OPC) {
+        *SyscallId = (value >> 5) & 0xffff;
+        return StubResolved;
+    }
+
+    //
+    // Not a syscall stub. Follow the fixed-width instructions up to the end of the function and apply
+    // the same rule as on x64: a body that ends without ever executing SVC is a placeholder
+    // (fail-fast stub of a removed syscall: PACIBSP, STP, MOVs, BL RaiseFailFastException, LDP, AUTIBSP, RET).
+    //
+    for (i = 0; i < count; i++) {
+
+        RtlCopyMemory(&value, Code + i * sizeof(DWORD), sizeof(value));
+
+        //
+        // SVC after other code is a shape we do not know.
+        //
+        if ((value & SCG_ARM64_SVC_MASK) == SCG_ARM64_SVC_OPC)
+            return StubUnresolved;
+
+        //
+        // RET, RETAA, RETAB.
+        //
+        if (value == SCG_ARM64_RET || (value & 0xFFFFFBFF) == 0xD65F0BFF)
+            return StubPlaceholder;
+
+        //
+        // BR Xn: tail call through a register (import thunk), the equivalent of jmp [mem] on x64.
+        //
+        if ((value & 0xFFFFFC1F) == 0xD61F0000)
+            return StubPlaceholder;
+
+        //
+        // B imm26: direct tail call, not classified, a human has to look at it.
+        //
+        if ((value & 0xFC000000) == 0x14000000)
+            return StubUnresolved;
+
+        //
+        // BRK and UDF (also zero padding) mark the end of the function.
+        //
+        if ((value & 0xFFE0001F) == 0xD4200000 || (value >> 16) == 0)
+            return StubUnresolved;
+    }
+
+    return StubUnresolved;
+}
+
+/*
+* TrackPlaceholderRva
+*
+* Purpose:
+*
+* Remember distinct placeholder stub addresses, returns TRUE for a new one.
+*
+*/
+BOOLEAN TrackPlaceholderRva(
+    _Inout_ PSCG_STATS Stats,
+    _In_ ULONG Rva
+)
+{
+    ULONG i;
+
+    for (i = 0; i < Stats->PlaceholderRvaCount; i++) {
+        if (Stats->PlaceholderRva[i] == Rva)
+            return FALSE;
+    }
+
+    if (Stats->PlaceholderRvaCount < SCG_MAX_PLACEHOLDER_RVA) {
+        Stats->PlaceholderRva[Stats->PlaceholderRvaCount++] = Rva;
+        return TRUE;
+    }
+
+    return FALSE;
+}
+
+//
+// Exports that are known not to be syscalls in the given dll.
+//
+// ntdll!NtQuerySystemTime: user-mode pseudo-syscall in current Windows 11 builds, it reads
+// KUSER_SHARED_DATA and the export is a plain jmp to RtlQuerySystemTime.
+//
+typedef struct _SCG_KNOWN_NON_SYSCALL {
+    ScgDllType DllType;
+    LPCSTR Name;
+} SCG_KNOWN_NON_SYSCALL;
+
+static const SCG_KNOWN_NON_SYSCALL g_KnownNonSyscalls[] = {
+    { ScgNtDll, "ZwQuerySystemTime" }
+};
+
+/*
+* IsKnownNonSyscall
+*
+* Purpose:
+*
+* Check export against the list of known user-mode pseudo-syscalls.
+*
+*/
+BOOLEAN IsKnownNonSyscall(
+    _In_ ScgDllType DllType,
+    _In_ LPCSTR Name
+)
+{
+    ULONG i;
+
+    for (i = 0; i < RTL_NUMBER_OF(g_KnownNonSyscalls); i++) {
+        if (g_KnownNonSyscalls[i].DllType == DllType &&
+            strcmp(g_KnownNonSyscalls[i].Name, Name) == 0)
+        {
+            return TRUE;
+        }
+    }
+
+    return FALSE;
+}
+
+/*
+* HasTargetPrefix
+*
+* Purpose:
+*
+* Check if export name belongs to the set we are dumping for this dll type.
+*
+*/
+BOOLEAN HasTargetPrefix(
+    _In_ LPCSTR Name,
+    _In_ ScgDllType DllType
+)
+{
+    LPCSTR prefix;
+
+    switch (DllType) {
+    case ScgIumDll:
+        prefix = "Iu";
+        break;
+    case ScgWin32u:
+        prefix = "Nt";
+        break;
+    default:
+        prefix = "Zw";
+        break;
+    }
+
+    return (Name[0] == prefix[0] && Name[0] != 0 && Name[1] == prefix[1]);
+}
+
+/*
+* ProcessExportEntry
+*
+* Purpose:
+*
+* Resolve single export and print "name<TAB>id" to stdout.
+*
+*/
+VOID ProcessExportEntry(
+    _In_ PSCG_IMAGE Image,
+    _In_ ULONG FunctionRva,
+    _In_ LPCSTR FunctionName,
+    _In_ ScgDllType DllType,
+    _In_ BOOLEAN Verbose,
+    _Inout_ PSCG_STATS Stats
+)
+{
+    SIZE_T available = 0, i, dumpLength;
+    PBYTE ptrCode;
+    DWORD sid = 0;
+    SCG_STUB_STATUS status = StubUnresolved;
+    CHAR nameBuffer[MAX_PATH];
+
+    if (!HasTargetPrefix(FunctionName, DllType)) {
+        Stats->Skipped += 1;
+        if (Verbose)
+            fprintf_s(stderr, "scg: skipped (prefix) %s\n", FunctionName);
+        return;
+    }
+
+    //
+    // Forwarder: RVA points inside export directory, there is no code there.
+    //
+    if (FunctionRva >= Image->ExportRva &&
+        FunctionRva - Image->ExportRva < Image->ExportSize)
+    {
+        Stats->Forwarded += 1;
+        if (Verbose)
+            fprintf_s(stderr, "scg: skipped (forwarder) %s\n", FunctionName);
+        return;
+    }
+
+    Stats->Candidates += 1;
+
+    if (S_OK != StringCchCopyA(nameBuffer, MAX_PATH, FunctionName)) {
+        Stats->Unresolved += 1;
+        fprintf_s(stderr, "scg: bad function name\n");
+        return;
+    }
+
+    ptrCode = RvaToPtr(Image, FunctionRva, &available);
+    if (ptrCode != NULL) {
+
+        switch (Image->Machine) {
+        case IMAGE_FILE_MACHINE_I386:
+        case IMAGE_FILE_MACHINE_AMD64:
+            status = ResolveStubX86X64(ptrCode, available, Image->Machine, &sid);
+            break;
+        case IMAGE_FILE_MACHINE_ARM64:
+            status = ResolveStubArm64(ptrCode, available, &sid);
+            break;
+        default:
+            break;
+        }
+    }
+
+    if (status != StubResolved && IsKnownNonSyscall(DllType, FunctionName))
+        status = StubKnownNonSyscall;
+
+    switch (status) {
+
+    case StubResolved:
+
         if (DllType == ScgNtDll) {
             //
             // Hack for consistency.
@@ -279,12 +835,46 @@ VOID ProcessExportEntry(
             nameBuffer[1] = 't';
         }
         printf_s("%s\t%lu\n", nameBuffer, sid);
+        Stats->Resolved += 1;
+        break;
+
+    case StubPlaceholder:
+
+        //
+        // Export exists but has no syscall number (removed syscall). Several exports
+        // usually share one stub, show its bytes once per distinct address.
+        //
+        Stats->Placeholders += 1;
+        fprintf_s(stderr, "scg: placeholder %s rva=%08lx\n", FunctionName, FunctionRva);
+
+        if (TrackPlaceholderRva(Stats, FunctionRva)) {
+            dumpLength = (available < 16) ? available : 16;
+            fprintf_s(stderr, "scg: new placeholder stub rva=%08lx bytes=", FunctionRva);
+            for (i = 0; i < dumpLength; i++)
+                fprintf_s(stderr, "%02X ", (ULONG)ptrCode[i]);
+            fprintf_s(stderr, "\n");
+        }
+        break;
+
+    case StubKnownNonSyscall:
+
+        Stats->KnownNonSyscall += 1;
+        fprintf_s(stderr, "scg: known non-syscall %s rva=%08lx\n", FunctionName, FunctionRva);
+        break;
+
+    default:
+
+        Stats->Unresolved += 1;
+        fprintf_s(stderr, "scg: syscall index for %s not found, rva=%08lx", FunctionName, FunctionRva);
+        if (ptrCode != NULL) {
+            dumpLength = (available < 16) ? available : 16;
+            fprintf_s(stderr, " bytes=");
+            for (i = 0; i < dumpLength; i++)
+                fprintf_s(stderr, "%02X ", (ULONG)ptrCode[i]);
+        }
+        fprintf_s(stderr, "\n");
+        break;
     }
-#ifdef _DEBUG
-    else {
-        printf_s("scg: syscall index for %s not found\r\n", nameBuffer);
-    }
-#endif
 }
 
 /*
@@ -292,96 +882,125 @@ VOID ProcessExportEntry(
 *
 * Purpose:
 *
-* Generate syscall list from given dll.
+* Generate syscall list from given dll, returns SCG_EXIT_*.
 *
 */
-VOID ParseInputFile(
-    _In_ LPCWSTR lpFileName)
+int ParseInputFile(
+    _In_ LPCWSTR lpFileName,
+    _In_ BOOLEAN Verbose)
 {
-    PIMAGE_FILE_HEADER FileHeader;
-
-    union {
-        PIMAGE_OPTIONAL_HEADER32 oh32;
-        PIMAGE_OPTIONAL_HEADER64 oh64;
-    } oh;
-    PIMAGE_EXPORT_DIRECTORY ExportDirectory = NULL;
-
-    PULONG NameTableBase;
-    PULONG FunctionsTableBase;
-    PUSHORT NameOrdinalTableBase;
-
-    PCHAR pvImageBase;
-    ULONG entryIndex;
+    SCG_IMAGE image;
+    SCG_STATS stats;
+    PIMAGE_EXPORT_DIRECTORY exportDirectory;
+    PULONG nameTable, functionTable;
+    PUSHORT ordinalTable;
+    PBYTE base = NULL;
+    SIZE_T size = 0;
+    ULONG i;
+    int result = SCG_EXIT_OK;
 
     ScgDllType dllType = GetDllType(lpFileName);
 
     if (dllType == ScgUnknown) {
-        printf_s("scg: unknown or corrupted dll, must be ntdll/win32u/iumdll\r\n");
-        return;
+        fprintf_s(stderr, "scg: unknown or corrupted dll, must be ntdll/win32u/iumdll\n");
+        return SCG_EXIT_FATAL;
     }
 
-    pvImageBase = MapInputFile(lpFileName);
-    if (pvImageBase == NULL) {
-        printf_s("scg: cannot load input file, GetLastError %lu\r\n", GetLastError());
-        return;
+    if (!MapInputFileFlat(lpFileName, &base, &size)) {
+        fprintf_s(stderr, "scg: cannot load input file, GetLastError %lu\n", GetLastError());
+        return SCG_EXIT_FATAL;
     }
+
+    RtlSecureZeroMemory(&stats, sizeof(stats));
 
     __try {
 
-        FileHeader = (PIMAGE_FILE_HEADER)RtlOffsetToPointer(pvImageBase,
-            ((PIMAGE_DOS_HEADER)pvImageBase)->e_lfanew + sizeof(DWORD));
-
-        switch (FileHeader->Machine) {
-
-        case IMAGE_FILE_MACHINE_I386:
-
-            oh.oh32 = (PIMAGE_OPTIONAL_HEADER32)RtlOffsetToPointer(FileHeader,
-                sizeof(IMAGE_FILE_HEADER));
-
-            ExportDirectory = (PIMAGE_EXPORT_DIRECTORY)RtlOffsetToPointer(pvImageBase,
-                oh.oh32->DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress);
-
-            break;
-
-        case IMAGE_FILE_MACHINE_ARM64:
-        case IMAGE_FILE_MACHINE_AMD64:
-
-            oh.oh64 = (PIMAGE_OPTIONAL_HEADER64)RtlOffsetToPointer(FileHeader,
-                sizeof(IMAGE_FILE_HEADER));
-
-            ExportDirectory = (PIMAGE_EXPORT_DIRECTORY)RtlOffsetToPointer(pvImageBase,
-                oh.oh64->DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT].VirtualAddress);
-
-            break;
-
-        default:
-            printf_s("scg: unexpected image machine type %lx\r\n", FileHeader->Machine);
-            break;
+        if (!InitImage(base, size, &image)) {
+            fprintf_s(stderr, "scg: unsupported or corrupted PE image\n");
+            result = SCG_EXIT_FATAL;
+            __leave;
         }
 
-        if (ExportDirectory) {
+        exportDirectory = (PIMAGE_EXPORT_DIRECTORY)RvaToPtrChecked(&image,
+            image.ExportRva,
+            sizeof(IMAGE_EXPORT_DIRECTORY));
 
-            NameTableBase = (PULONG)RtlOffsetToPointer(pvImageBase, (ULONG)ExportDirectory->AddressOfNames);
-            NameOrdinalTableBase = (PUSHORT)RtlOffsetToPointer(pvImageBase, ExportDirectory->AddressOfNameOrdinals);
-            FunctionsTableBase = (PULONG)RtlOffsetToPointer(pvImageBase, ExportDirectory->AddressOfFunctions);
+        if (exportDirectory == NULL ||
+            exportDirectory->NumberOfNames == 0 ||
+            exportDirectory->NumberOfNames > SCG_MAX_NAMES)
+        {
+            fprintf_s(stderr, "scg: bad export directory\n");
+            result = SCG_EXIT_FATAL;
+            __leave;
+        }
 
-            for (entryIndex = 0; entryIndex < ExportDirectory->NumberOfNames; entryIndex++) {
+        nameTable = (PULONG)RvaToPtrChecked(&image,
+            exportDirectory->AddressOfNames,
+            (SIZE_T)exportDirectory->NumberOfNames * sizeof(ULONG));
 
-                ProcessExportEntry(
-                    RtlOffsetToPointer(pvImageBase, FunctionsTableBase[NameOrdinalTableBase[entryIndex]]),
-                    RtlOffsetToPointer(pvImageBase, NameTableBase[entryIndex]),
-                    dllType,
-                    FileHeader->Machine);
+        ordinalTable = (PUSHORT)RvaToPtrChecked(&image,
+            exportDirectory->AddressOfNameOrdinals,
+            (SIZE_T)exportDirectory->NumberOfNames * sizeof(USHORT));
 
+        functionTable = (PULONG)RvaToPtrChecked(&image,
+            exportDirectory->AddressOfFunctions,
+            (SIZE_T)exportDirectory->NumberOfFunctions * sizeof(ULONG));
+
+        if (nameTable == NULL || ordinalTable == NULL || functionTable == NULL) {
+            fprintf_s(stderr, "scg: bad export tables\n");
+            result = SCG_EXIT_FATAL;
+            __leave;
+        }
+
+        stats.Exports = exportDirectory->NumberOfNames;
+
+        for (i = 0; i < exportDirectory->NumberOfNames; i++) {
+
+            LPCSTR name = GetStringAtRva(&image, nameTable[i]);
+            USHORT ordinal = ordinalTable[i];
+
+            if (name == NULL || ordinal >= exportDirectory->NumberOfFunctions) {
+                stats.Unresolved += 1;
+                fprintf_s(stderr, "scg: bad export entry %lu\n", i);
+                continue;
             }
+
+            ProcessExportEntry(&image,
+                functionTable[ordinal],
+                name,
+                dllType,
+                Verbose,
+                &stats);
         }
+
+        fprintf_s(stderr,
+            "scg: type %d machine %04lx exports %lu candidates %lu resolved %lu placeholder %lu (stubs %lu) non-syscall %lu unresolved %lu forwarded %lu skipped %lu\n",
+            (int)dllType,
+            (ULONG)image.Machine,
+            stats.Exports,
+            stats.Candidates,
+            stats.Resolved,
+            stats.Placeholders,
+            stats.PlaceholderRvaCount,
+            stats.KnownNonSyscall,
+            stats.Unresolved,
+            stats.Forwarded,
+            stats.Skipped);
+
+        if (stats.Resolved == 0)
+            result = SCG_EXIT_FATAL;
+        else if (stats.Unresolved != 0)
+            result = SCG_EXIT_PARTIAL;
     }
     __finally {
-        UnmapViewOfFile(pvImageBase);
+        UnmapViewOfFile(base);
         if (AbnormalTermination()) {
-            printf_s("Unexpected exception occurred\r\n");
+            fprintf_s(stderr, "scg: unexpected exception occurred\n");
+            result = SCG_EXIT_FATAL;
         }
     }
+
+    return result;
 }
 
 /*
@@ -394,20 +1013,33 @@ VOID ParseInputFile(
 */
 int main()
 {
-    ULONG paramLength = 0;
+    ULONG paramLength = 0, optLength = 0;
     WCHAR szInputFile[MAX_PATH + 1];
+    WCHAR szOption[16];
     PVOID pvEnable = (PVOID)1;
+    BOOLEAN verbose = FALSE;
 
     HeapSetInformation(GetProcessHeap(), HeapEnableTerminationOnCorruption, &pvEnable, sizeof(pvEnable));
 
     RtlSecureZeroMemory(szInputFile, sizeof(szInputFile));
+    RtlSecureZeroMemory(szOption, sizeof(szOption));
+
     GetCommandLineParam(GetCommandLine(), 1, szInputFile, MAX_PATH, &paramLength);
     if (paramLength > 0) {
-        ParseInputFile((LPCWSTR)szInputFile);
-    }
-    else {
-        printf_s("Syscall Generator (NTOS/WIN32K/IUM)\r\nSupports ntdll/win32u/iumdll dlls as targets\r\nUsage: scg filename\r\n");
+
+        GetCommandLineParam(GetCommandLine(), 2, szOption, RTL_NUMBER_OF(szOption) - 1, &optLength);
+        if (optLength > 0 && _strcmpi(szOption, L"-v") == 0)
+            verbose = TRUE;
+
+        return ParseInputFile((LPCWSTR)szInputFile, verbose);
     }
 
-    return 0;
+    fprintf_s(stderr,
+        "Syscall Generator (NTOS/WIN32K/IUM)\n"
+        "Supports ntdll/win32u/iumdll dlls as targets\n"
+        "Usage: scg filename [-v]\n"
+        "Table goes to stdout, diagnostics to stderr.\n"
+        "Exit codes: 0 ok, 1 usage, 2 fatal, 3 partial (some exports unresolved)\n");
+
+    return SCG_EXIT_USAGE;
 }

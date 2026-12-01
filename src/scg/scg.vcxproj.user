@@ -7,13 +7,16 @@
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
     <LocalDebuggerCommandArguments>c:\temp\win32u.dll &gt;win32u.txt</LocalDebuggerCommandArguments>
     <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>
+    <LocalDebuggerCommandArgumentsHistory>c:\temp\win32u.dll &gt;win32u.txt|</LocalDebuggerCommandArgumentsHistory>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
-    <LocalDebuggerCommandArguments>c:\temp\win32u.dll &gt;win32u.txt</LocalDebuggerCommandArguments>
+    <LocalDebuggerCommandArguments>c:\temp\arm64\win32u.dll &gt;win32u.txt</LocalDebuggerCommandArguments>
     <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>
+    <LocalDebuggerCommandArgumentsHistory>c:\temp\win32u.dll &gt;win32u.txt|c:\temp\arm64\win32u.dll &gt;win32u.txt|</LocalDebuggerCommandArgumentsHistory>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <LocalDebuggerCommandArguments>c:\temp\win32u.dll &gt;win32u.txt</LocalDebuggerCommandArguments>
     <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>
+    <LocalDebuggerCommandArgumentsHistory>c:\temp\win32u.dll &gt;win32u.txt|</LocalDebuggerCommandArgumentsHistory>
   </PropertyGroup>
 </Project>
