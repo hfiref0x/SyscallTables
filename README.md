@@ -1,186 +1,161 @@
 # Syscall Tables
 [![Visitors](https://api.visitorbadge.io/api/visitors?path=https%3A%2F%2Fgithub.com%2Fhfiref0x%2FSyscallTables&countColor=%23263759&style=flat)](https://visitorbadge.io/status?path=https%3A%2F%2Fgithub.com%2Fhfiref0x%2FSyscallTables)
 
-## Combined Windows syscall tables
+# Combined Windows Syscall Tables
 
-# X86-64
+This repository contains combined Windows syscall tables for **X86-64** and **ARM64** architectures, covering `ntoskrnl`, `win32k`, and IUM service tables across various Windows builds.
 
-## Ntoskrnl service tables
+---
 
-- Windows 2003 SP2 build 3790 (also Windows XP 64)
-- Windows Vista RTM build 6000
-- Windows Vista SP2 build 6002 (identical to 6001)
-- Windows 7 SP1 build 7601 (identical to 7600)
-- Windows 8 RTM build 9200
-- Windows 8.1 build 9600
-- Windows 10 TP build 10061
-- Windows 10 TH1 build 10240
-- Windows 10 TH2 build 10586
-- Windows 10 RS1 build 14393
-- Windows 10 RS2 build 15063
-- Windows 10 RS3 build 16299
-- Windows 10 RS4 build 17134
-- Windows 10 RS5 build 17763
-- Windows 10 19H1 build 18362 (19H2 18363 is Enablement Package of base 18362)
-- Windows 10 2004 build 19041 (20H2 - 22H2: 19042, 19043, 19044, 19045 are Enablement Packages of base 19041)
-- Windows Server 2022 build 20348
-- Windows 11 21H2 build 22000
-- Windows 11 22H2 build 22621 (23H2 22631 is Enablement Package of base 22621)
-- Windows 11 24H2 build 26100 (25H2 - 26H2: 26200, 26300 are Enablement Packages of base 26100)
-- Windows 11 26H1 build 28000
-- Windows 11 27H2 build 29695
+## X86-64 Architecture
 
-**Located in** 
-+ `data\Composition\X86_64\NT6\ntos` (NT6+)
-+ `data\Composition\X86_64\NT10\ntos` (Windows 10)
-+ `data\Composition\X86_64\W11\ntos` (Windows 11)
+### Ntoskrnl Service Tables
+**Supported Builds:**
+- **Windows XP 64 / Server 2003**: 2003 SP2 build 3790 *(share same build)*
+- **Windows Vista**: RTM build 6000, SP2 build 6002 *(identical to 6001)*
+- **Windows 7**: SP1 build 7601 *(identical to 7600)*
+- **Windows 8 / 8.1**: RTM build 9200, 8.1 build 9600
+- **Windows 10**: 
+  - TH1 (10240), TH2 (10586), RS1 (14393), RS2 (15063), RS3 (16299), RS4 (17134), RS5 (17763)
+  - 19H1 (18362) *(19H2 18363 is an Enablement Package of 18362)*
+  - 2004 (19041) *(20H2–22H2: 19042, 19043, 19044, 19045 are Enablement Packages of 19041)*
+- **Windows Server**: Server 2022 build 20348
+- **Windows 11**: 
+  - 21H2 (22000), 22H2 (22621) *(23H2 22631 is an Enablement Package of 22621)*
+  - 24H2 (26100) *(25H2–26H2: 26200, 26300 are Enablement Packages of 26100)*
+  - 26H1 (28000), 27H2 (29695)
 
-NT6 (Windows Vista/7/8/8.1) + bonus NT5.2 (Windows XP x64)  
-**View online:** https://hfiref0x.github.io/sctables/X86_64/NT6_syscalls.html
+**Locations & Online Views:**
+| OS Family | Directory Path | Online View |
+| :--- | :--- | :--- |
+| **NT6+** (Vista / 7 / 8 / 8.1 + XP x64 bonus) | `data\Composition\X86_64\NT6\ntos` | [NT6 Syscalls](https://hfiref0x.github.io/sctables/X86_64/NT6_syscalls.html) |
+| **NT10** (Windows 10) | `data\Composition\X86_64\NT10\ntos` | [NT10 Syscalls](https://hfiref0x.github.io/sctables/X86_64/NT10_syscalls.html) |
+| **W11** (Windows 11) | `data\Composition\X86_64\W11\ntos` | [W11 Syscalls](https://hfiref0x.github.io/sctables/X86_64/W11_syscalls.html) |
 
-NT10 (Windows 10)  
-**View online:** https://hfiref0x.github.io/sctables/X86_64/NT10_syscalls.html
+---
 
-NT10 (Windows 11)  
-**View online:** https://hfiref0x.github.io/sctables/X86_64/W11_syscalls.html
+### Win32k Service Tables
+**Supported Builds:**
+- **Windows Vista**: RTM build 6000
+- **Windows 7**: SP1 build 7601
+- **Windows 8 / 8.1**: RTM build 9200, 8.1 build 9600
+- **Windows 10**: TH1 (10240), TH2 (10586), RS1 (14393), RS2 (15063), RS3 (16299), RS4 (17134), RS5 (17763), 19H1 (18362), 2004 (19041) *(with Enablement Packages up to 22H2)*
+- **Windows Server**: Server 2022 build 20348
+- **Windows 11**: 21H2 (22000), 22H2 (22621), 24H2 (26100), 26H1 (28000), 27H2 (29695)
 
-## Win32k service tables
+** Locations & Online Views:**
+| OS Family | Directory Path | Online View |
+| :--- | :--- | :--- |
+| **NT6+** (Vista / 7 / 8 / 8.1) | `data\Composition\X86_64\NT6\win32k` | [NT6 Win32k](https://hfiref0x.github.io/sctables/X86_64/NT6_w32ksyscalls.html) |
+| **NT10** (Windows 10) | `data\Composition\X86_64\NT10\win32k` | [NT10 Win32k](https://hfiref0x.github.io/sctables/X86_64/NT10_w32ksyscalls.html) |
+| **W11** (Windows 11) | `data\Composition\X86_64\W11\win32k` | [W11 Win32k](https://hfiref0x.github.io/sctables/X86_64/W11_w32ksyscalls.html) |
 
-- Windows Vista RTM build 6000
-- Windows 7 SP1 build 7601
-- Windows 8 RTM build 9200
-- Windows 8.1 build 9600
-- Windows 10 TH1 build 10240
-- Windows 10 TH2 build 10586
-- Windows 10 RS1 build 14393
-- Windows 10 RS2 build 15063
-- Windows 10 RS3 build 16299
-- Windows 10 RS4 build 17134
-- Windows 10 RS5 build 17763
-- Windows 10 19H1 build 18362 (19H2 18363 is Enablement Package of 18362)
-- Windows 10 2004 build 19041 (20H2 - 22H2: 19042, 19043, 19044, 19045 are Enablement Packages of base 19041)
-- Windows Server 2022 build 20348
-- Windows 11 21H2 build 22000
-- Windows 11 22H2 build 22621 (23H2 22631 is Enablement Package of base 22621)
-- Windows 11 24H2 build 26100 (25H2 - 26H2: 26200, 26300 are Enablement Packages of base 26100)
-- Windows 11 26H1 build 28000
-- Windows 11 27H2 build 29695
+---
 
-**Located in** 
-+ `data\Composition\X86_64\NT6\win32k` (NT6+)
-+ `data\Composition\X86_64\NT10\win32k` (Windows 10)
-+ `data\Composition\X86_64\W11\win32k` (Windows 11)
+### IUM Service Tables
+**Supported Builds:**
+- **Windows 10**: TH1 (10240) through 20H1 (19041) *(19042–19045 are identical to 19041)*
+- **Windows 11**: 22H2 (22621), 24H2 (26100), 26H1 (28000)
 
-NT6 (Windows Vista/7/8/8.1)  
-**View online:** https://hfiref0x.github.io/sctables/X86_64/NT6_w32ksyscalls.html
+**Locations & Online Views:**
+| OS Family | Directory Path | Online View |
+| :--- | :--- | :--- |
+| **NT10** (Windows 10) | `data\Composition\X86_64\NT10\ium` | [NT10 IUM](https://hfiref0x.github.io/sctables/X86_64/NT10_iumsyscalls.html) |
+| **W11** (Windows 11) | `data\Composition\X86_64\W11\ium` | [W11 IUM](https://hfiref0x.github.io/sctables/X86_64/W11_iumsyscalls.html) |
 
-NT10 (Windows 10)  
-**View online:** https://hfiref0x.github.io/sctables/X86_64/NT10_w32ksyscalls.html
+---
 
-NT10 (Windows 11)  
-**View online:** https://hfiref0x.github.io/sctables/X86_64/W11_w32ksyscalls.html
+## ARM64 Architecture
 
-## IUM service tables
+### Ntoskrnl Service Tables
+**Supported Builds:**
+- **Windows 10**: RS3 (16299), RS4 (17134), 20H1 (19041) *(with Enablement Packages up to 22H2)*
+- **Windows 11**: 23H2 (22631), 24H2 (26100), 26H1 (28000)
 
-- Windows 10 TH1 build 10240
-- Windows 10 TH2 build 10586
-- Windows 10 RS1 build 14393
-- Windows 10 RS2 build 15063
-- Windows 10 RS3 build 16299
-- Windows 10 RS4 build 17134
-- Windows 10 RS5 build 17763
-- Windows 10 19H1 build 18362 (19H2 18363 is Enablement Package of 18362)
-- Windows 10 20H1 build 19041 (19042, 19043, 19044, 19045 are identical to 19041)
-- Windows 11 22H2 build 22621
-- Windows 11 24H2 build 26100
-- Windows 11 26H1 build 28000
+**Locations & Online Views:**
+| OS Family | Directory Path | Online View |
+| :--- | :--- | :--- |
+| **NT10** (Windows 10) | `data\Composition\ARM64\NT10\ntos` | [NT10 Syscalls](https://hfiref0x.github.io/sctables/ARM64/NT10_syscalls.html) |
+| **W11** (Windows 11) | `data\Composition\ARM64\W11\ntos` | [W11 Syscalls](https://hfiref0x.github.io/sctables/ARM64/W11_syscalls.html) |
 
-**Located in** 
-+ `data\Composition\X86_64\NT10\ium` (Windows 10)
-+ `data\Composition\X86_64\W11\ium` (Windows 11)
+---
 
-NT10 (Windows 10)  
-**View online:** https://hfiref0x.github.io/sctables/X86_64/NT10_iumsyscalls.html
+### Win32k Service Tables
+**Supported Builds:**
+- **Windows 10**: RS3 (16299), RS4 (17134), 20H1 (19041) *(with Enablement Packages up to 22H2)*
+- **Windows 11**: 21H2 (22000), 22H2 (22631), 24H2 (26100), 26H1 (28000)
 
-NT10 (Windows 11)
-**View online:** https://hfiref0x.github.io/sctables/X86_64/W11_iumsyscalls.html
+**Locations & Online Views:**
+| OS Family | Directory Path | Online View |
+| :--- | :--- | :--- |
+| **NT10** (Windows 10) | `data\Composition\ARM64\NT10\win32k` | [NT10 Win32k](https://hfiref0x.github.io/sctables/ARM64/NT10_w32ksyscalls.html) |
+| **W11** (Windows 11) | `data\Composition\ARM64\W11\win32k` | [W11 Win32k](https://hfiref0x.github.io/sctables/ARM64/W11_w32ksyscalls.html) |
 
-# ARM64
+---
 
-## Ntoskrnl service tables
+### IUM Service Tables
+**Supported Builds:**
+- **Windows 11**: 22H2 (22621), 24H2 (26100), 26H1 (28000)
 
-- Windows 10 RS3 build 16299
-- Windows 10 RS4 build 17134
-- Windows 10 20H1 build 19041 (20H2 - 22H2: 19042, 19043, 19044, 19045 are Enablement Packages of base 19041)
-- Windows 11 23H2 build 22631
-- Windows 11 24H2 build 26100
-- Windows 11 26H1 build 28000
+**Locations & Online Views:**
+| OS Family | Directory Path | Online View |
+| :--- | :--- | :--- |
+| **W11** (Windows 11) | `data\Composition\ARM64\W11\ium` | [W11 IUM](https://hfiref0x.github.io/sctables/ARM64/W11_iumsyscalls.html) |
 
-**Located in** 
-+ `data\Composition\ARM64\NT10\ntos` (Windows 10)
-+ `data\Composition\ARM64\W11\ntos` (Windows 11)
+---
 
-NT10 (Windows 10)  
-**View online:** https://hfiref0x.github.io/sctables/ARM64/NT10_syscalls.html
+## Usage
 
-NT10 (Windows 11)  
-**View online:** https://hfiref0x.github.io/sctables/ARM64/W11_syscalls.html
+1. **Dump the syscall table list**: 
+   - Use `scg` (or `scg64`) for `ntdll.dll` \ `win32u.dll` \ `iumdll.dll`.
+2. **Place the output file**: Name the text file after the build number (e.g., `19041.txt`) and place it inside the target directory:
+   - Use the `ntos` subdirectory for `ntdll.dll` tables.
+   - Use the `win32k` subdirectory for `win32u.dll` tables.
+   - Use the `ium` subdirectory for `iumdll.dll` tables.
+3. **Generate the combined table**: Use `sstc.exe` to run the composer.
+   - By default, `sstc` reads from the `Tables` directory and outputs a Markdown table.
+   - Use `-h` to generate an HTML output file instead.
+   - Use `-w` to generate a combined `win32k` syscall table.
+   - Use `-d "DirectoryName"` to specify a custom target directory *(it must contain `ntos` and/or `win32k/ium` subfolders)*.
 
-## Win32k service tables
+### Run Examples
+```cmd
+:: Dump ntoskrnl syscall table for build 19041
+scg64.exe c:\windows\system32\ntdll.dll > ntos_19041.txt
 
-- Windows 10 RS3 build 16299
-- Windows 10 RS4 build 17134
-- Windows 10 20H1 build 19041 (20H2 - 22H2: 19042, 19043, 19044, 19045 are Enablement Packages of base 19041)
-- Windows 11 21H2 build 22000
-- Windows 11 22H2 build 22631
-- Windows 11 24H2 build 26100
-- Windows 11 26H1 build 28000
+:: Dump win32u syscall table
+scg64.exe c:\windows\system32\win32u.dll > win32k_19041.txt
 
-**Located in** 
-+ `data\Composition\ARM64\NT10\ntos` (Windows 10)
-+ `data\Composition\ARM64\W11\ntos` (Windows 11)
+:: Generate win32k combined table (Markdown)
+sstc -w
 
-NT10 (Windows 10)  
-**View online:** https://hfiref0x.github.io/sctables/ARM64/NT10_w32ksyscalls.html
+:: Generate HTML output for default directory
+sstc -h
 
-NT10 (Windows 11)  
-**View online:** https://hfiref0x.github.io/sctables/ARM64/W11_w32ksyscalls.html
+:: Generate HTML output from a specific directory (e.g., "OnlyW10")
+sstc -h -d OnlyW10
 
-## IUM service tables
+:: Generate HTML output for win32k combined table
+sstc -h -w
+```
+## Third-Party Dependencies
 
-- Windows 11 22H2 build 22621
-- Windows 11 24H2 build 26100
-- Windows 11 26H1 build 28000
+This project utilizes the following third-party library:
+- [Zydis](https://github.com/zyantific/zydis) – A fast and lightweight x86/x86-64 disassembler and code generation library.
 
-**Located in** 
-+ `data\Composition\ARM64\W11\ium` (Windows 11)
+---
 
-**View online:** https://hfiref0x.github.io/sctables/ARM64/W11_iumsyscalls.html
+## Build Instructions
 
-# Usage
+### Composer (`sstc`)
+- **Language**: C#
+- **Requirements**: Microsoft Visual Studio 2022 or higher (2026 recommended) and .NET 10 or higher.
 
-1. Dump syscall table list (using `scg` for ntoskrnl or `wscg64` for win32k). See run examples for more info.  
-2. Place syscall list text file named as build number inside the directory (use `ntos` subdirectory for ntoskrnl.exe tables, `win32k` subdirectory for win32k.sys tables).
-3. Use `sstc.exe` to run composer with `-h` key to generate HTML output file, otherwise the output file will be saved in markdown table format. Specify `-w` as the second parameter if you want to generate win32k combined syscall table. By default, `sstc` will read files from the "Tables" directory and compose the output table. Specify `-d "DirectoryName"` if you want to generate table from a different directory; in any case, `sstc` expects `ntos` and/or `win32k` subfolders to be present inside the target directory.
+### Syscall Generator (`scg` )
+- **Language**: C
+- **Requirements**: Microsoft Visual Studio 2022 with Windows SDK 19041 or higher installed (2026 and the latest SDK recommended).
 
-**Run Examples:**
-- `scg64.exe c:\wfiles\ntdll\ntdll_7600.dll > table7600.txt`
-- `scg64.exe c:\wfiles\win32u\win32u_11.dll > win32u_11.txt`
-- `sstc -w`
-- `sstc -h`
-- `sstc -h -d OnlyW10`
-- `sstc -h -w`
-
-# 3rd Party Code Usage
-
-Uses [Zydis x86/x86-64 disassembler and code generation library](https://github.com/zyantific/zydis).
-
-# Build
-
-Composer source code is written in C#.  
-To build from source, you need Microsoft Visual Studio 2022 or higher (2026 recommended) and NET 10 or higher.  
-Both `scg` and `wscg` source code are written in C.  
-To build from source, you need Microsoft Visual Studio 2022 with SDK 19041 or higher installed (2026 and latest SDK recommended).
+---
 
 # Authors
 
