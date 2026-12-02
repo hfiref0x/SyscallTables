@@ -43,7 +43,7 @@ This repository contains combined Windows syscall tables for **X86-64** and **AR
 - **Windows Server**: Server 2022 build 20348
 - **Windows 11**: 21H2 (22000), 22H2 (22621), 24H2 (26100), 26H1 (28000), 27H2 (29695)
 
-** Locations & Online Views:**
+**Locations & Online Views:**
 | OS Family | Directory Path | Online View |
 | :--- | :--- | :--- |
 | **NT6+** (Vista / 7 / 8 / 8.1) | `data\Composition\X86_64\NT6\win32k` | [NT6 Win32k](https://hfiref0x.github.io/sctables/X86_64/NT6_w32ksyscalls.html) |
