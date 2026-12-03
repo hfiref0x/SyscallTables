@@ -28,15 +28,19 @@ jobs:
 
       - name: Build scg x86
         working-directory: ./src/scg
-        run: msbuild scg.vcxproj /m /p:Platform=Win32 /p:Configuration=${{ env.BUILD_CONFIGURATION }} /p:PlatformToolset=v143
+        run: msbuild scg.vcxproj /m /p:Platform=Win32 /p:Configuration=${{ env.BUILD_CONFIGURATION }} /p:PlatformToolset=v145
 
       - name: Build scg x64
         working-directory: ./src/scg
-        run: msbuild scg.vcxproj /m /p:Platform=x64 /p:Configuration=${{ env.BUILD_CONFIGURATION }} /p:PlatformToolset=v143
+        run: msbuild scg.vcxproj /m /p:Platform=x64 /p:Configuration=${{ env.BUILD_CONFIGURATION }} /p:PlatformToolset=v145
 
       - name: Publish sstc x64
-        working-directory: ./src/sstComposer
+        working-directory: ./src/sstc
         run: dotnet publish sstc.csproj -c ${{ env.BUILD_CONFIGURATION }} -p:PublishProfile=FolderProfile
+
+      - name: Publish sstool x64
+        working-directory: ./src/sstool
+        run: dotnet publish sstool.csproj -c ${{ env.BUILD_CONFIGURATION }} -p:PublishProfile=FolderProfile
 
       - name: Collect snapshot files
         shell: pwsh
@@ -45,7 +49,8 @@ jobs:
 
           $scg32 = "src\scg\output\Win32\${{ env.BUILD_CONFIGURATION }}\scg32.exe"
           $scg64 = "src\scg\output\x64\${{ env.BUILD_CONFIGURATION }}\scg64.exe"
-          $sstc = "src\sstComposer\bin\${{ env.BUILD_CONFIGURATION }}\net10.0\publish\win-x64\sstc.exe"
+          $sstc = "src\sstc\bin\${{ env.BUILD_CONFIGURATION }}\net10.0\publish\win-x64\sstc.exe"
+          $sstool = "src\sstool\bin\${{ env.BUILD_CONFIGURATION }}\net10.0\publish\win-x64\sstool.exe"
 
           if (!(Test-Path $scg32)) {
             throw "scg32.exe not found at $scg32"
@@ -59,9 +64,14 @@ jobs:
             throw "sstc.exe not found at $sstc"
           }
 
+          if (!(Test-Path $sstool)) {
+            throw "sstool.exe not found at $sstool"
+          }
+
           Copy-Item $scg32 "Package\Application\scg32.exe" -Force
           Copy-Item $scg64 "Package\Application\scg64.exe" -Force
           Copy-Item $sstc "Package\Application\sstc.exe" -Force
+          Copy-Item $sstool "Package\Application\sstool.exe" -Force
 
       - name: Upload scg/sst snapshot
         uses: actions/upload-artifact@v6
