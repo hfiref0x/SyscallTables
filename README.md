@@ -153,6 +153,10 @@ This project utilizes the following third-party library:
 - **Language**: C#
 - **Requirements**: Microsoft Visual Studio 2022 or higher (2026 recommended) and .NET 10 or higher.
 
+### Local pipeline for SyscallTables (`sstool`)
+- **Language**: C#
+- **Requirements**: Microsoft Visual Studio 2022 or higher (2026 recommended) and .NET 10 or higher.
+
 ### Syscall Generator (`scg` )
 - **Language**: C
 - **Requirements**: Microsoft Visual Studio 2022 with Windows SDK 19041 or higher installed (2026 and the latest SDK recommended).
@@ -163,5 +167,6 @@ This project utilizes the following third-party library:
 
 - scg (c) 2018 - 2026 SyscallTables Project
 - sstComposer (c) 2016 - 2026 SyscallTables Project
+- sstool (c) 2025 - 2026 SyscallTables Project
 
 Original scg (c) 2011 gr8
