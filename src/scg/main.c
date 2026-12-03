@@ -4,9 +4,9 @@
 *
 *  TITLE:       MAIN.C
 *
-*  VERSION:     1.50
+*  VERSION:     1.51
 *
-*  DATE:        28 Nov 2026
+*  DATE:        02 Dec 2026
 *
 *  Ntdll/Win32u/Iumdll Syscall dumper
 *  Based on gr8 scg project
@@ -76,15 +76,16 @@ typedef struct _SCG_IMAGE {
     PIMAGE_SECTION_HEADER Sections;
     ULONG ExportRva;
     ULONG ExportSize;
+    ULONG ImportRva;
+    ULONG ImportSize;
 } SCG_IMAGE, * PSCG_IMAGE;
 
 //
 // Result of stub analysis.
 //
 // StubResolved    - syscall number extracted.
-// StubPlaceholder - code was decoded up to the first ret and contains no syscall number at all
-//                   (e.g. win32u exports that were reduced to a RaiseFailFastException stub when
-//                   the syscall was removed).
+// StubPlaceholder - a recognized body without a syscall number, such as a removed win32u
+//                   export reduced to a RaiseFailFastException stub.
 // StubUnresolved  - anything else: decode failure, number without kernel transition,
 //                   unexpected shape.
 //
@@ -276,6 +277,13 @@ BOOLEAN InitImage(
     Image->ExportRva = exportDir->VirtualAddress;
     Image->ExportSize = exportDir->Size;
 
+    if (numberOfRvaAndSizes > IMAGE_DIRECTORY_ENTRY_IMPORT &&
+        dirOffset + 2 * sizeof(IMAGE_DATA_DIRECTORY) <= optOffset + optSize)
+    {
+        Image->ImportRva = exportDir[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress;
+        Image->ImportSize = exportDir[IMAGE_DIRECTORY_ENTRY_IMPORT].Size;
+    }
+
     return (Image->ExportRva != 0 && Image->ExportSize >= sizeof(IMAGE_EXPORT_DIRECTORY));
 }
 
@@ -384,6 +392,178 @@ LPCSTR GetStringAtRva(
     }
 
     return NULL;
+}
+
+/*
+* IsNamedArm64Import
+*
+* Purpose:
+*
+* Check whether an ARM64 import address table slot names the requested function.
+*
+*/
+BOOLEAN IsNamedArm64Import(
+    _In_ PSCG_IMAGE Image,
+    _In_ ULONG SlotRva,
+    _In_ LPCSTR Name
+)
+{
+    ULONG i, j, offset, lookupRva;
+    ULONGLONG descriptorRva, lookupOffset, nameRva;
+    IMAGE_THUNK_DATA64 thunk;
+    PIMAGE_IMPORT_DESCRIPTOR descriptor;
+    PBYTE ptr;
+    LPCSTR importName;
+
+    if (Image->ImportRva == 0 || Image->ImportSize < sizeof(IMAGE_IMPORT_DESCRIPTOR))
+        return FALSE;
+
+    for (i = 0; i < Image->ImportSize / sizeof(IMAGE_IMPORT_DESCRIPTOR); i++) {
+
+        descriptorRva = (ULONGLONG)Image->ImportRva + (ULONGLONG)i * sizeof(IMAGE_IMPORT_DESCRIPTOR);
+        if (descriptorRva > ULONG_MAX)
+            return FALSE;
+
+        descriptor = (PIMAGE_IMPORT_DESCRIPTOR)RvaToPtrChecked(Image,
+            (ULONG)descriptorRva, sizeof(IMAGE_IMPORT_DESCRIPTOR));
+        if (descriptor == NULL)
+            return FALSE;
+
+        if (descriptor->OriginalFirstThunk == 0 && descriptor->FirstThunk == 0)
+            break;
+
+        if (descriptor->OriginalFirstThunk == 0 || descriptor->FirstThunk == 0 ||
+            SlotRva < descriptor->FirstThunk)
+        {
+            continue;
+        }
+
+        offset = SlotRva - descriptor->FirstThunk;
+        if (offset % sizeof(IMAGE_THUNK_DATA64) != 0 ||
+            offset / sizeof(IMAGE_THUNK_DATA64) >= SCG_MAX_NAMES ||
+            RvaToPtrChecked(Image, SlotRva, sizeof(IMAGE_THUNK_DATA64)) == NULL)
+        {
+            continue;
+        }
+
+        lookupOffset = (ULONGLONG)descriptor->OriginalFirstThunk + offset;
+        if (lookupOffset > ULONG_MAX)
+            continue;
+
+        RtlSecureZeroMemory(&thunk, sizeof(thunk));
+
+        for (j = 0; j <= offset / sizeof(IMAGE_THUNK_DATA64); j++) {
+            lookupRva = descriptor->OriginalFirstThunk + j * sizeof(IMAGE_THUNK_DATA64);
+            ptr = RvaToPtrChecked(Image, lookupRva, sizeof(thunk));
+            if (ptr == NULL)
+                break;
+            RtlCopyMemory(&thunk, ptr, sizeof(thunk));
+            if (thunk.u1.AddressOfData == 0)
+                break;
+        }
+
+        if (j <= offset / sizeof(IMAGE_THUNK_DATA64) ||
+            IMAGE_SNAP_BY_ORDINAL64(thunk.u1.Ordinal))
+        {
+            continue;
+        }
+
+        if (thunk.u1.AddressOfData > ULONG_MAX - sizeof(WORD))
+            continue;
+
+        nameRva = thunk.u1.AddressOfData + sizeof(WORD);
+        importName = GetStringAtRva(Image, (ULONG)nameRva);
+        if (importName != NULL && strcmp(importName, Name) == 0)
+            return TRUE;
+    }
+
+    return FALSE;
+}
+
+/*
+* IsArm64FailFastThunk
+*
+* Purpose:
+*
+* Verify an ARM64 import thunk targets RaiseFailFastException.
+*
+*/
+BOOLEAN IsArm64FailFastThunk(
+    _In_ PSCG_IMAGE Image,
+    _In_ ULONG ThunkRva
+)
+{
+    PBYTE ptr;
+    DWORD instructions[3], immediate;
+    LONGLONG pageDelta, slotRva;
+
+    ptr = RvaToPtrChecked(Image, ThunkRva, sizeof(instructions));
+    if (ptr == NULL)
+        return FALSE;
+
+    RtlCopyMemory(instructions, ptr, sizeof(instructions));
+
+    // ADRP X16, page; LDR X16, [X16, #offset]; BR X16.
+    if ((instructions[0] & 0x9f00001f) != 0x90000010 ||
+        (instructions[1] & 0xffc003ff) != 0xf9400210 ||
+        instructions[2] != 0xd61f0200)
+    {
+        return FALSE;
+    }
+
+    immediate = ((instructions[0] >> 29) & 3) | (((instructions[0] >> 5) & 0x7ffff) << 2);
+    pageDelta = immediate;
+    if (immediate & 0x100000)
+        pageDelta -= 0x200000;
+
+    slotRva = ((LONGLONG)ThunkRva & ~0xfffLL) + pageDelta * 4096 +
+        ((instructions[1] >> 10) & 0xfff) * 8;
+    if (slotRva < 0 || slotRva > ULONG_MAX)
+        return FALSE;
+
+    return IsNamedArm64Import(Image, (ULONG)slotRva, "RaiseFailFastException");
+}
+
+/*
+* IsArm64FailFastTailCall
+*
+* Purpose:
+*
+* Recognize a zero-argument fast-fail placeholder with a verified direct branch target.
+*
+*/
+BOOLEAN IsArm64FailFastTailCall(
+    _In_ PSCG_IMAGE Image,
+    _In_ ULONG FunctionRva,
+    _In_ PBYTE Code,
+    _In_ SIZE_T Available
+)
+{
+    DWORD instructions[4], immediate;
+    LONGLONG displacement, targetRva;
+
+    if (Available < sizeof(instructions))
+        return FALSE;
+
+    RtlCopyMemory(instructions, Code, sizeof(instructions));
+    if (instructions[0] != 0x52800002 ||
+        instructions[1] != 0xd2800001 ||
+        instructions[2] != 0xd2800000 ||
+        (instructions[3] & 0xfc000000) != 0x14000000)
+    {
+        return FALSE;
+    }
+
+    immediate = instructions[3] & 0x03ffffff;
+    displacement = immediate;
+    if (immediate & 0x02000000)
+        displacement -= 0x04000000;
+
+    targetRva = (LONGLONG)FunctionRva + (LONGLONG)(3 * sizeof(DWORD)) + displacement * 4;
+    if (targetRva < 0 || targetRva > ULONG_MAX || (targetRva & 3) != 0)
+        return FALSE;
+
+    return IsArm64FailFastThunk(Image, (ULONG)targetRva);
 }
 
 /*
@@ -575,6 +755,8 @@ SCG_STUB_STATUS ResolveStubX86X64(
 *
 */
 SCG_STUB_STATUS ResolveStubArm64(
+    _In_ PSCG_IMAGE Image,
+    _In_ ULONG FunctionRva,
     _In_ PBYTE Code,
     _In_ SIZE_T Available,
     _Out_ PDWORD SyscallId
@@ -598,6 +780,9 @@ SCG_STUB_STATUS ResolveStubArm64(
         *SyscallId = (value >> 5) & 0xffff;
         return StubResolved;
     }
+
+    if (IsArm64FailFastTailCall(Image, FunctionRva, Code, Available))
+        return StubPlaceholder;
 
     //
     // Not a syscall stub. Follow the fixed-width instructions up to the end of the function and apply
@@ -627,7 +812,7 @@ SCG_STUB_STATUS ResolveStubArm64(
             return StubPlaceholder;
 
         //
-        // B imm26: direct tail call, not classified, a human has to look at it.
+        // Other B imm26 tail calls are not classified; a human has to look at them.
         //
         if ((value & 0xFC000000) == 0x14000000)
             return StubUnresolved;
@@ -800,7 +985,7 @@ VOID ProcessExportEntry(
             status = ResolveStubX86X64(ptrCode, available, Image->Machine, &sid);
             break;
         case IMAGE_FILE_MACHINE_ARM64:
-            status = ResolveStubArm64(ptrCode, available, &sid);
+            status = ResolveStubArm64(Image, FunctionRva, ptrCode, available, &sid);
             break;
         default:
             break;

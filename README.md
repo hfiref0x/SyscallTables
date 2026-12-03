@@ -106,6 +106,8 @@ This repository contains combined Windows syscall tables for **X86-64** and **AR
 
 ## Usage
 
+See the [manual](MANUAL.md) for system requirements and complete sstool, scg, and sstc workflows.
+
 1. **Dump the syscall table list**: 
    - Use `scg` (or `scg64`) for `ntdll.dll` \ `win32u.dll` \ `iumdll.dll`.
 2. **Place the output file**: Name the text file after the build number (e.g., `19041.txt`) and place it inside the target directory:

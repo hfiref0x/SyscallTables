@@ -2,7 +2,7 @@
   "profiles": {
     "sstool": {
       "commandName": "Project",
-      "commandLineArgs": "build --scg scg64.exe --bin-dir binaries-arm64 --arch-filter arm64 --tables-dir ARM64\\W11 --sstc \"sstc.exe --html -v -d c:\\test\\ARM64\\W11\" --sstc-always"
+      "commandLineArgs": " fetch --winver 11-21H2 11-22H2 11-23H2 11-24H2 11-25H2 11-26H1 --arch x64 --bin-dir binaries --list"
     }
   }
 }
